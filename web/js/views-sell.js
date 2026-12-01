@@ -29,6 +29,7 @@ VIEWS.dashboard = function () {
    <div class="card kpi"><div class="l">Cash · UPI</div><div class="v" style="font-size:20px">${inrK(cash)} · ${inrK(upi)}</div><div class="s">${rev ? Math.round(upi / rev * 100) : 0}% digital${udharT ? ` · <span style="color:var(--warn)">${t('Udhar')} ${inr(udharT)}</span>` : ''}</div></div>
    <div class="card kpi"><div class="l">Gross margin − expenses</div><div class="v">${inr(gp - ex)}</div><div class="s">Margin ${inr(gp)} · expenses ${inr(ex)}</div></div>
   </div>
+  <div class="card udharbar" id="stockbar" style="margin-top:14px;cursor:pointer">${(() => { const A = stockAlerts(scope()); return `<div class="row wrap">${ic('box', 18)}<b>${t('Stock health')}</b><span class="badge ${A.out ? 'bad' : 'ok'}">${A.out} ${t('out of stock')}</span><span class="badge ${A.low ? 'warn' : 'ok'}">${A.low} ${t('running low')}</span><span class="small mute">${A.reorder} ${t('to reorder')} · ${t('dead stock')} ${inrK(Math.round(A.deadV))}</span><span class="sp"></span><span class="small b" style="color:var(--brand)">${t('Order list')} →</span></div>`; })()}</div>
   <div class="card udharbar" id="udharbar" style="margin-top:14px"><div class="row wrap">${ic('book', 18)}<b>Udhar (credit) pending</b><span id="udp" class="b" style="font-size:20px;color:var(--warn)">…</span><span class="small mute" id="udn"></span><span class="sp"></span><span class="small">${t('Udhar given today')}: <b>${inr(udharT)}</b> · ${t('Collected today')}: <b>${inr(collT)}</b></span><button class="btn sm" id="goud">Open Udhar →</button></div></div>
   <div class="grid g21" style="margin-top:14px">
    <div class="card"><h3>Sales by hour <span class="sp"></span><span class="small mute">Today vs yesterday</span></h3><div class="chartbox"><canvas id="chH"></canvas></div></div>
@@ -51,6 +52,7 @@ VIEWS.dashboard = function () {
   </div>`;
   $('#goinv').onclick = () => go('inventory');
   $('#goud').onclick = () => go('credit');
+  if ($('#stockbar')) $('#stockbar').onclick = () => { go('inventory'); SUB = { tab: 'health' }; VIEWS.inventory(); };
   API.creditSummary().then(rows => { const p = rows.filter(r => r.due > 0.5); if ($('#udp')) { $('#udp').textContent = inr(sum(p, r => r.due)); $('#udn').textContent = p.length + ' ' + t('customers'); } }, () => { if ($('#udp')) $('#udp').textContent = '—'; });
   if (!window.Chart) return;
   Chart.defaults.font.family = "'Plus Jakarta Sans',system-ui,sans-serif"; Chart.defaults.color = cssVar('--mute'); Chart.defaults.animation = false;
@@ -177,7 +179,7 @@ function renderCart() {
     <input id="discv" type="number" inputmode="decimal" min="0" value="${esc(CART.discVal)}" placeholder="0" style="width:90px;text-align:right"></div>
     <div class="small" id="cdisc" style="margin-top:4px;${K.disc ? '' : 'display:none'}"><span class="${K.disc < K.gross ? 'up' : 'down'}">− ${inr(K.disc)}</span> <span class="mute"><span>off</span> ${inr(K.gross)}</span></div></div>
   <div class="opt">${showCust ? `<div class="row"><span class="b small">Customer</span><span class="small mute">${credit ? '' : '(optional)'}</span>${credit ? '<span class="badge warn">Required for Udhar</span>' : ''}<span class="sp"></span>${credit ? '' : '<button class="btn sm" id="custx">Hide</button>'}</div>
-    <div class="row" style="margin-top:6px"><input id="cname" placeholder="Customer name" value="${esc(CART.custName)}" autocomplete="off"><input id="cphone" placeholder="Mobile number" inputmode="tel" value="${esc(CART.custPhone)}" autocomplete="off" maxlength="14" style="max-width:150px"></div>`
+    <div class="row" style="margin-top:6px"><input id="cname" placeholder="Customer name" value="${esc(CART.custName)}" autocomplete="off"><input id="cphone" placeholder="Mobile number" inputmode="tel" value="${esc(CART.custPhone)}" autocomplete="off" maxlength="14" style="max-width:150px"></div>${(() => { const c = (S.customers || []).find(x => x.phone && x.phone === normPhone(CART.custPhone)); return c && c.flag === 'defaulter' ? `<div class="flash bad" style="margin:8px 0 0">${ic('alert', 14)} ${t('Marked as defaulter — check old udhar before giving more credit.')}</div>` : ''; })()}`
     : `<button class="btn sm" id="custadd">${ic('plus')} Add customer name &amp; mobile</button>`}</div>
   <div class="seg" style="width:100%;margin:10px 0">${['Cash', 'UPI', 'Split', ...(has('udhar') ? ['Credit'] : [])].map(m => `<button style="flex:1" class="${CART.mode === m ? 'on' : ''}" data-mode="${m}">${modeLabel(m)}</button>`).join('')}</div>
   ${CART.mode === 'Cash' ? `<div class="row"><div class="sp"><label class="f">Cash received</label><input id="tender" type="number" inputmode="numeric" value="${esc(CART.tender)}" placeholder="${K.net}"></div><div class="sp"><label class="f">Return change</label><div class="b" style="font-size:20px;padding:6px 0" id="chg">${K.tender >= K.net && K.tender ? inr(K.tender - K.net) : '—'}</div></div></div>` :
@@ -210,7 +212,7 @@ function renderCart() {
   if ($('#cname')) $('#cname').oninput = e => { CART.custName = e.target.value; refresh(); };
   if ($('#cphone')) {
     $('#cphone').oninput = e => { CART.custPhone = e.target.value; refresh(); };
-    $('#cphone').onchange = () => { const c = (S.customers || []).find(x => x.phone === normPhone(CART.custPhone)); if (c && !CART.custName) { CART.custName = c.name; renderCart(); } };
+    $('#cphone').onchange = () => { const c = (S.customers || []).find(x => x.phone === normPhone(CART.custPhone)); if (c && !CART.custName) CART.custName = c.name; if (c) renderCart(); };
   }
   if ($('#tender')) $('#tender').oninput = e => { CART.tender = e.target.value; refresh(); };
   if ($('#splitc')) $('#splitc').onchange = e => { CART.split = e.target.value; renderCart(); };

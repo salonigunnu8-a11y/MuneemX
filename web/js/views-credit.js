@@ -5,7 +5,8 @@
 'use strict';
 VIEWS.credit = function () {
   $('#view').innerHTML = `<div class="card empty"><span class="spin dk"></span> ${t('Loading…')}</div>`;
-  API.creditSummary().then(rows => {
+  Promise.all([API.creditSummary(), API.customerProfiles().catch(() => [])]).then(([rows, profs]) => {
+    const pm = {}; profs.forEach(p => pm[p.id] = p); rows.forEach(r => { const p = pm[r.id]; r.flag = p ? p.flag : ''; r.oldestDue = p ? p.oldestDue : null; r.age = r.due > 0.5 && r.oldestDue ? Math.floor((Date.now() - r.oldestDue) / DAY) : null; });
     if (VIEW !== 'credit') return;
     SUB.q = SUB.q || ''; SUB.show = SUB.show || 'due';
     const m0 = monthStart(), ids = scope();
@@ -19,13 +20,13 @@ VIEWS.credit = function () {
      <div class="card kpi"><div class="l">Udhar pending</div><div class="v" style="color:var(--warn)">${inr(sum(pending, r => r.due))}</div><div class="s">${pending.length} ${t('customers')}</div></div>
      <div class="card kpi"><div class="l">Udhar given this month</div><div class="v">${inr(givenMonth)}</div></div>
      <div class="card kpi"><div class="l">Collected this month</div><div class="v" style="color:var(--ok)">${inr(gotMonth)}</div></div>
-     <div class="card kpi"><div class="l">Oldest unpaid bill</div><div class="v" style="font-size:20px">${pending.length ? Math.floor((Date.now() - Math.min(...pending.map(r => r.last || Date.now()))) / DAY) + ' ' + t('days') : '—'}</div></div></div>
+     <div class="card kpi"><div class="l">Oldest unpaid bill</div><div class="v" style="font-size:20px">${pending.length ? Math.max(0, ...pending.map(r => r.age || 0)) + ' ' + t('days') : '—'}</div><div class="s">${pending.filter(r => (r.age || 0) > 30).length} ${t('customers over 30 days')}</div></div></div>
     <div class="card" style="margin-top:14px"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">${ic('book', 16)} Customers</h3><span class="sp"></span>
      <input id="cq" placeholder="Search name or mobile" value="${esc(SUB.q)}" style="max-width:240px">
      <div class="seg"><button data-sh="due" class="${SUB.show === 'due' ? 'on' : ''}">Pending</button><button data-sh="all" class="${SUB.show === 'all' ? 'on' : ''}">All</button></div></div>
-    <div class="tbl"><table><tr><th>Customer</th><th>Mobile</th><th class="r">Bills</th><th>Last bill</th><th class="r">Udhar</th><th class="r">Paid</th><th class="r">Due</th><th></th></tr>
-    ${list.map(r => `<tr><td class="b">${esc(r.name)}</td><td class="mono small">${esc(r.phone)}</td><td class="r">${r.bills}</td><td class="small">${r.last ? dtm(r.last) : '—'}</td><td class="r">${inr(r.credit)}</td><td class="r">${inr(r.paid)}</td>
-      <td class="r b" style="color:${r.due > 0.5 ? 'var(--warn)' : 'var(--ok)'}">${r.due > 0.5 ? inr(r.due) : t('Settled')}</td>
+    <div class="tbl"><table><tr><th>Customer</th><th>Mobile</th><th class="r">Bills</th><th>Last bill</th><th class="r">Udhar</th><th class="r">Paid</th><th class="r">Due</th><th class="r">Due for</th><th></th></tr>
+    ${list.map(r => `<tr><td class="b">${esc(r.name)}${r.flag === 'defaulter' ? ` <span class="badge bad">${t('Defaulter')}</span>` : ''}</td><td class="mono small">${esc(r.phone)}</td><td class="r">${r.bills}</td><td class="small">${r.last ? dtm(r.last) : '—'}</td><td class="r">${inr(r.credit)}</td><td class="r">${inr(r.paid)}</td>
+      <td class="r b" style="color:${r.due > 0.5 ? 'var(--warn)' : 'var(--ok)'}">${r.due > 0.5 ? inr(r.due) : t('Settled')}</td><td class="r small ${r.age > 30 ? 'down' : r.age > 15 ? 'warnc' : ''}">${r.age != null ? r.age + ' ' + t('days') : ''}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm" data-bills="${r.id}">Bills</button> ${r.due > 0.5 ? `<button class="btn sm p" data-recv="${r.id}">Receive</button> <a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(r.phone, reminderText(r, null))}" data-rem="${r.id}">${ic('wa')} Reminder</a>` : ''}</td></tr>`).join('') || `<tr><td colspan="8" class="empty">${t('No udhar yet')}</td></tr>`}</table></div></div>
     <div class="card" style="margin-top:14px"><h3>Recent udhar payments</h3><table><tr><th>When</th><th>Customer</th><th>Shop</th><th>Mode</th><th class="r">Amount</th></tr>
     ${recent.map(p => { const c = (S.customers || []).find(x => x.id === p.customerId) || rows.find(x => x.id === p.customerId) || {}; return `<tr><td class="small">${dtm(p.ts)}</td><td class="small b">${esc(c.name || '')}</td><td class="small">${esc(shopById(p.shopId)?.name || '')}</td><td><span class="badge">${modeLabel(p.mode)}</span></td><td class="r b">${inr(p.amount)}</td></tr>`; }).join('') || `<tr><td colspan="5" class="empty">${t('None yet')}</td></tr>`}</table></div>`;

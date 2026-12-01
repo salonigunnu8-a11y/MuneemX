@@ -295,3 +295,4 @@ a.btn{text-decoration:none}
 .subgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
 .subgrid .row>input{min-width:0}
 @media (max-width:900px){.subgrid{grid-template-columns:1fr}}
+.top .shopsel{width:auto;max-width:260px;flex:0 1 auto;min-width:0}.top .chip{white-space:nowrap}

@@ -14,6 +14,7 @@ const NAV = [
   { k: 'pos', t: 'Scan & Sell', i: 'scan', roles: ['owner', 'manager', 'salesman'] },
   { k: 'bills', t: 'Bills', i: 'receipt', roles: ['owner', 'manager', 'salesman'] },
   { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'], feat: 'udhar' },
+  { k: 'customers', t: 'Customers', i: 'star', roles: ['owner', 'manager'], feat: 'customers' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
   { k: 'expenses', t: 'Expenses', i: 'wallet', roles: ['owner', 'manager'] },
   { k: 'staff', t: 'Staff & Salary', i: 'users', roles: ['owner', 'manager'] },

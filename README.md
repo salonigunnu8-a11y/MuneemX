@@ -157,6 +157,12 @@ Sign in as the platform admin → **Clients**.
 - The app follows the plan: features outside the plan are hidden; staff-login and shop limits are checked in the database; after *valid till* + grace days the client becomes read-only (no new bills, stock, expenses). Owners see their plan and payments in **Settings**, and a banner 7 days before expiry.
 - New clients start on a 14-day trial of the chosen plan.
 
+## 8e. Stock health, suppliers, customers
+
+- **Inventory → Stock health:** per shop — out of stock, running low (≤ 3 days left), order list (keeps 7 days of stock, rounded to cartons for fast movers), dead stock (in stock, no sale in 30 days) and slow movers. Copy / WhatsApp / Excel the order list, or *Receive this order* to pre-fill Stock inward. The dashboard shows the counts. Days are set in Settings → Stock alerts & loyalty.
+- **Inventory → Suppliers** (Pro and above): supplier list with opening balance, purchases (pick the supplier and invoice amount in Stock inward), payments, running ledger and balance due, WhatsApp statement. Cash paid from a shop counter is deducted in Day close.
+- **Customers** (Pro and above): every customer added to a bill — visits, lifetime spend, favourite product, Silver / Gold / Platinum tier (₹25k / ₹1L, editable), udhar due and for how many days, defaulter flag (warned at billing and shown in Udhar).
+
 ## 9. How security works
 
 - **Data isolation:** every table has row-level security. A client can only read its own workspace. A salesman sees only his own bills, and a manager only his own shop.

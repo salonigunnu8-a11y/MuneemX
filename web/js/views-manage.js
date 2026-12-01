@@ -7,7 +7,7 @@
 const INV = {};
 VIEWS.inventory = function () {
   SUB.tab = SUB.tab || 'stock';
-  const tabs = [['stock', 'Stock'], ['inward', 'Stock inward'], ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') && has('transfers') ? [['transfer', 'Transfer']] : []), ...(has('count') ? [['count', 'Physical count']] : []), ['register', 'Daily register'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
+  const tabs = [['stock', 'Stock'], ['health', 'Stock health'], ['inward', 'Stock inward'], ...(has('purchases') && ['owner', 'manager'].includes(role()) ? [['suppliers', 'Suppliers']] : []), ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') && has('transfers') ? [['transfer', 'Transfer']] : []), ...(has('count') ? [['count', 'Physical count']] : []), ['register', 'Daily register'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
   if (!tabs.some(x => x[0] === SUB.tab)) SUB.tab = tabs[0][0];
   $('#view').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<a data-t="${k}" class="${SUB.tab === k ? 'on' : ''}">${t}</a>`).join('')}</div><div id="inv"></div>`;
   $$('[data-t]').forEach(a => a.onclick = () => { SUB = { tab: a.dataset.t }; VIEWS.inventory(); });
@@ -71,7 +71,7 @@ INV.inward = function () {
   hist.forEach(m => { const k = m.shopId + '|' + m.ref; byRef[k] = byRef[k] || { ref: m.ref, shop: m.shopId, ts: m.ts, party: m.party, q: 0, v: 0 }; byRef[k].q += m.qty; byRef[k].v += m.qty * (prodById(m.pid)?.cost || 0); byRef[k].ts = Math.max(byRef[k].ts, m.ts); });
   const tq = sum(SUB.lines, l => l.q), tc = sum(SUB.lines, l => Math.floor(l.q / caseSize(prodById(l.pid))));
   $('#inv').innerHTML = `<div class="grid g12"><div class="card"><h3>${ic('box', 16)} Receive stock</h3>
-   <div class="grid">${invShopSel('ish', 'Shop', SUB.shop)}<div><label class="f">Supplier / depot</label><input id="isup" value="${esc(SUB.sup || '')}" placeholder="e.g. State Beverages Depot"></div><div><label class="f">Invoice / permit no.</label><input id="iinv" value="${esc(SUB.inv || '')}" placeholder="e.g. TP/2026/88123"></div>
+   <div class="grid">${invShopSel('ish', 'Shop', SUB.shop)}${has('purchases') && (S.suppliers || []).length ? `<div><label class="f">Supplier (for supplier ledger)</label><select id="isupid"><option value="">— not linked —</option>${S.suppliers.map(x => `<option value="${x.id}" ${SUB.supId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><input type="hidden" id="isup" value="${esc(SUB.sup || '')}">` : `<div><label class="f">Supplier / depot</label><input id="isup" value="${esc(SUB.sup || '')}" placeholder="e.g. State Beverages Depot"></div>`}<div><label class="f">Invoice / permit no.</label><input id="iinv" value="${esc(SUB.inv || '')}" placeholder="e.g. TP/2026/88123"></div>${SUB.supId ? `<div class="grid g2"><div><label class="f">Invoice date</label><input id="idt" type="date" value="${esc(SUB.idt || todayIN())}"></div><div><label class="f">Invoice amount ₹ <span class="mute">(blank = bottles × cost)</span></label><input id="iamt" type="number" min="0" value="${esc(SUB.iamt || '')}" placeholder="${Math.round(sum(SUB.lines || [], l => l.q * prodById(l.pid).cost))}"></div></div>` : ''}
    <div><label class="f">Scan cartons or bottles</label><div id="ipick"></div></div>
    <label class="row small opt" style="font-weight:600;margin:0"><input type="checkbox" id="iinst" style="width:auto" ${SUB.instant ? 'checked' : ''}> <span>${t('Instant mode: each scan goes straight into stock')}</span></label>
    <p class="small mute" style="margin:0">${t('A carton barcode adds the whole carton. A bottle barcode adds one bottle. Search adds one carton. New carton barcodes are linked once in Inventory → Link barcodes.')}</p></div></div>
@@ -80,7 +80,8 @@ INV.inward = function () {
    : `<h3>Lines<span class="sp"></span><span class="small mute">${tc} ${t('cartons')} · ${tq} ${t('bottles')} · ${inr(sum(SUB.lines, l => l.q * prodById(l.pid).cost))} at cost</span></h3>
    ${SUB.lines.length ? linesTable(SUB.lines, 'i') + `<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn p" id="isave">${ic('plus')} Receive into stock</button></div>` : '<div class="empty">Scan or search products to add them</div>'}`}
    <h3 style="margin-top:18px">Recent receipts</h3><div class="tbl" style="max-height:240px"><table><tr><th>Date</th><th>Shop</th><th>Ref</th><th>Supplier</th><th class="r">Units</th><th class="r">Value</th></tr>${Object.values(byRef).sort((a, b) => b.ts - a.ts).slice(0, 12).map(r => `<tr><td class="small">${dtm(r.ts)}</td><td class="small">${esc(shopById(r.shop)?.name)}</td><td class="mono small">${esc(r.ref)}</td><td class="small">${esc(r.party || '')}</td><td class="r">${r.q}</td><td class="r">${inr(r.v)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">None yet</td></tr>'}</table></div></div></div>`;
-  const keep = () => { SUB.sup = $('#isup').value; SUB.inv = $('#iinv').value; SUB.shop = $('#ish').value; };
+  const keep = () => { SUB.sup = $('#isup').value; SUB.inv = $('#iinv').value; SUB.shop = $('#ish').value; if ($('#idt')) { SUB.idt = $('#idt').value; SUB.iamt = $('#iamt').value; } };
+  if ($('#isupid')) $('#isupid').onchange = e => { keep(); SUB.supId = e.target.value; const x = (S.suppliers || []).find(z => z.id === SUB.supId); SUB.sup = x ? x.name : ''; INV.inward(); };
   $('#iinst').onchange = e => { keep(); SUB.instant = e.target.checked; INV.inward(); };
   productPicker('#ipick', async (p, units) => {
     keep();
@@ -94,8 +95,11 @@ INV.inward = function () {
   if (!SUB.instant && SUB.lines.length) wireLines(SUB.lines, 'i', () => { keep(); INV.inward(); });
   if ($('#isave')) $('#isave').onclick = async () => {
     keep(); const ref = SUB.inv || ('GRN-' + Date.now().toString().slice(-6));
-    const ok = await run(async () => { await API.receiveStock(SUB.shop, ref, SUB.sup, SUB.lines); return true; }, $('#isave'));
-    if (ok) { toast(`${t('Stock received')} · ${tq} ${t('bottles')}`, 'ok'); SUB = { tab: 'inward', shop: SUB.shop, sup: SUB.sup }; INV.inward(); }
+    const amt = SUB.supId ? (SUB.iamt !== '' && SUB.iamt != null ? +SUB.iamt : Math.round(sum(SUB.lines, l => l.q * prodById(l.pid).cost))) : 0;
+    const ok = await run(async () => { await API.receiveStock(SUB.shop, ref, SUB.sup, SUB.lines);
+      if (SUB.supId) await API.addPurchase({ shopId: SUB.shop, supplierId: SUB.supId, invoiceNo: SUB.inv || ref, date: SUB.idt || todayIN(), amount: amt, bottles: tq, ref });
+      return true; }, $('#isave'));
+    if (ok) { toast(`${t('Stock received')} · ${tq} ${t('bottles')}${SUB.supId ? ' · ' + inr(amt) + ' ' + t('added to supplier ledger') : ''}`, 'ok'); SUB = { tab: 'inward', shop: SUB.shop, sup: SUB.sup, supId: SUB.supId }; INV.inward(); }
   };
 };
 INV.transfer = function () {
@@ -417,7 +421,8 @@ REP.close = function () {
   const cash = sum(live, s => s.cash), upi = sum(live, s => s.upi), cex = sum(S.expenses.filter(e => e.shopId === sh && e.ts >= d0 && e.ts < d0 + DAY && e.mode === 'Cash'), e => e.amount);
   const credit = sum(live, s => s.credit || 0), cpay = (S.creditPayments || []).filter(p => p.shopId === sh && p.ts >= d0 && p.ts < d0 + DAY);
   const ccash = sum(cpay.filter(p => p.mode === 'Cash'), p => p.amount), cupi = sum(cpay.filter(p => p.mode === 'UPI'), p => p.amount);
-  const expected = cash + ccash - cex; const closed = S.closings.find(c => c.shopId === sh && c.date === SUB.date);
+  const spc = sum((S.supplierPayments || []).filter(p => p.shopId === sh && p.mode === 'Cash' && p.ts >= d0 && p.ts < d0 + DAY), p => p.amount);
+  const expected = cash + ccash - cex - spc; const closed = S.closings.find(c => c.shopId === sh && c.date === SUB.date);
   const counted = SUB.counted ?? (closed ? closed.counted : ''); const v = counted === '' ? null : +counted - expected;
   const byU = {}; live.forEach(s => { byU[s.userId] = byU[s.userId] || { c: 0, u: 0, n: 0 }; byU[s.userId].c += s.cash; byU[s.userId].u += s.upi; byU[s.userId].n++; });
   $('#rep').innerHTML = `<div class="grid g12"><div class="card"><h3>Close the day</h3><div class="grid">
@@ -427,7 +432,7 @@ REP.close = function () {
    ${credit ? `<div class="sw"><span>Udhar given (not in drawer)</span><b style="color:var(--warn)">${inr(credit)}</b></div>` : ''}
    <div class="sw"><span>Cash sales</span><b>${inr(cash)}</b></div>
    ${ccash || cupi ? `<div class="sw"><span>Udhar collected in cash</span><b>+ ${inr(ccash)}</b></div>${cupi ? `<div class="sw"><span>Udhar collected by UPI</span><b>${inr(cupi)}</b></div>` : ''}` : ''}
-   <div class="sw"><span>Cash expenses paid from counter</span><b>− ${inr(cex)}</b></div>
+   <div class="sw"><span>Cash expenses paid from counter</span><b>− ${inr(cex)}</b></div>${spc ? `<div class="sw"><span>${t('Cash paid to suppliers from counter')}</span><b>− ${inr(spc)}</b></div>` : ''}
    <div class="sw"><span class="b">Expected cash in drawer</span><b style="font-size:18px">${inr(expected)}</b></div>
    <div><label class="f">Cash counted in drawer ₹</label><input id="ccount" type="number" inputmode="numeric" value="${esc(counted)}" ${closed ? 'disabled' : ''}></div>
    ${v != null ? `<div class="flash ${v === 0 ? 'ok' : Math.abs(v) <= 100 ? 'info' : 'bad'}">${v === 0 ? 'Cash tallies exactly.' : v > 0 ? `Excess cash ${inr(v)}` : `Short by ${inr(-v)}`}</div>` : ''}
@@ -478,6 +483,12 @@ VIEWS.settings = function () {
    <div><label class="f">Receipt footer</label><input id="bf" value="${esc(t.footer)}"></div>
    <div><label class="f">Owner WhatsApp number (reports are sent here)</label><input id="bwa" value="${esc(P.ownerPhone || '')}" inputmode="tel" placeholder="98XXXXXXXX"></div>
    <button class="btn p" id="bsave">Save branding</button></div></div>
+  <div class="card"><h3>${ic('box', 16)} Stock alerts & loyalty</h3><div class="grid g2">
+   <div><label class="f">Order list keeps stock for (days)</label><input id="pcov" type="number" min="1" max="60" value="${+P.coverDays || 7}"></div>
+   <div><label class="f">“Running low” at or below (days)</label><input id="plow" type="number" min="1" max="30" value="${+P.lowDays || 3}"></div>
+   <div><label class="f">Gold customer from (lifetime spend ₹)</label><input id="ptg" type="number" min="0" value="${+P.tierGold || 25000}"></div>
+   <div><label class="f">Platinum customer from (₹)</label><input id="ptp" type="number" min="0" value="${+P.tierPlat || 100000}"></div></div>
+   <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn p sm" id="psave2">Save</button></div></div>
   <div class="card"><h3>${ic('lock', 16)} Sale-lock policies</h3>
    ${sw('requireScan', 'Require scan to sell', 'Only barcode or AI-matched products can be billed')}
    ${sw('override', 'Allow manager override', 'Manual add with manager PIN; flagged on the bill')}
@@ -488,6 +499,13 @@ VIEWS.settings = function () {
   <div class="card"><h3>${ic('scan', 16)} Barcode scanner test</h3><p class="mute small" style="margin-top:0">Click the box and scan any bottle. It shows what your USB / Bluetooth scanner sends and whether it is set up correctly.</p><input id="sctest" class="mono" placeholder="Click here, then scan" autocomplete="off"><div id="scout"></div></div>
   <div class="card"><h3>${API.mode === 'demo' ? 'Demo tools' : 'Connection'}</h3>${API.mode === 'demo' ? `<p class="mute" style="margin-top:0">This demo keeps its data in this browser. Reset to regenerate 7 days of realistic sales.</p><div class="row wrap"><button class="btn" id="simt"><span class="dot ${S.sim ? 'live' : ''}"></span> ${S.sim ? 'Stop' : 'Start'} live sales stream</button><button class="btn d" id="reset">Reset demo data</button></div>` : `<p class="mute" style="margin-top:0">Connected to Supabase. Bills, stock and staff are shared live across every device signed in to this workspace.</p><div class="small mono mute">${esc(MX_CONFIG.supabaseUrl)}</div>`}</div></div>`;
   scannerTest($('#sctest'), $('#scout'));
+  $('#psave2').onclick = async () => {
+    const v = { coverDays: Math.max(1, +$('#pcov').value || 7), lowDays: Math.max(1, +$('#plow').value || 3), tierGold: Math.max(0, +$('#ptg').value || 25000), tierPlat: Math.max(0, +$('#ptp').value || 100000) };
+    if (v.lowDays >= v.coverDays) { toast('“Running low” days must be less than the order-list days', 'bad'); return; }
+    if (v.tierPlat <= v.tierGold) { toast('Platinum must start above Gold', 'bad'); return; }
+    const ok = await run(async () => { await API.saveTenant({ pol: { ...pol(), ...v } }); return true; }, $('#psave2'));
+    if (ok) toast('Saved', 'ok');
+  };
   $$('[name=mainshop]').forEach(r => r.onchange = async () => { const ok = await run(async () => { await API.setMainShop(r.value); return true; }); if (ok) toast('Main store set', 'ok'); });
   $('#bsave').onclick = async () => {
     const ph = normPhone($('#bwa').value); if ($('#bwa').value && ph.length !== 10) { toast('Enter a 10-digit mobile number', 'bad'); return; }

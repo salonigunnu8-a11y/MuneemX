@@ -140,6 +140,34 @@ const DemoAPI = (() => {
       Object.defineProperty(DB, 'sub', { configurable: true, enumerable: false, get: () => SES && DB.subs[SES.tenantId] || null });
       Object.defineProperty(DB, 'subPays', { configurable: true, enumerable: false, get: () => (DB._subPays || []).filter(x => SES && (x.tenantId === SES.tenantId || role() === 'superadmin')), set: v => { DB._subPays = v; } });
   }
+  function ensureExtras() {
+    if (!DB._suppliers) {
+      DB._suppliers = []; DB._purchases = []; DB._supPays = [];
+      const t1 = DB.tenants[0].id, sh = DB.shops.filter(x => x.tenantId === t1), d = n => addDays(todayIN(), -n);
+      const a = { id: uid('sup'), tenantId: t1, name: 'State Beverages Depot', phone: '9425000001', gstin: '', address: 'Indore', opening: 0, active: true };
+      const b = { id: uid('sup'), tenantId: t1, name: 'Malwa Distributors', phone: '9425000002', gstin: '23ABCDE1234F1Z5', address: 'Dewas Naka, Indore', opening: 15000, active: true };
+      DB._suppliers.push(a, b);
+      [[a, 0, 12, 'TP/2026/87001', 184000, 480], [b, 1, 9, 'MD-5521', 62500, 216], [a, 0, 4, 'TP/2026/88123', 152000, 384], [b, 2, 2, 'MD-5604', 41800, 144]].forEach(([sp, si, ago, inv, amt, bt]) =>
+        DB._purchases.push({ id: uid('pu'), tenantId: t1, shopId: sh[si % sh.length].id, supplierId: sp.id, invoiceNo: inv, date: d(ago), amount: amt, bottles: bt, ref: inv, note: '', ts: Date.now() - ago * DAY }));
+      DB._supPays.push({ id: uid('spp'), tenantId: t1, supplierId: a.id, shopId: null, amount: 184000, mode: 'Bank transfer', ref: 'NEFT 88231', date: d(10), ts: Date.now() - 10 * DAY, note: '' },
+        { id: uid('spp'), tenantId: t1, supplierId: b.id, shopId: sh[0].id, amount: 20000, mode: 'Cash', ref: '', date: d(1), ts: Date.now() - DAY, note: 'Part payment' });
+      save();
+    }
+    if (!DB._custSeeded) {
+      DB._custSeeded = true; const t1 = DB.tenants[0].id;
+      const people = [['Ramesh Thakur', '9826012345'], ['Sunil Patidar', '9893011122'], ['Vikas Jain', '9827033344'], ['Arjun Rathore', '9425055566'], ['Manoj Verma', '9300077788'], ['Pradeep Yadav', '9826099900'], ['Imtiaz Ali', '9893112233'], ['Deepak Soni', '9755123456']];
+      const cs = people.map(([name, phone]) => { const c = { id: uid('c'), tenantId: t1, name, phone, flag: '' }; DB.customers.push(c); return c; });
+      const sales = DB.sales.filter(x => x.tenantId === t1 && x.status !== 'void' && !x.customerId);
+      sales.forEach((x, i) => { const k = (i * 7919) % 100; if (k < 22) x.customerId = cs[k % 3 === 0 ? 0 : k % 5 === 0 ? 1 : k % cs.length].id; });
+      const r = cs[1], big = sales.filter(x => x.customerId === r.id).slice(0, 3);
+      big.forEach(x => { x.credit = x.total; x.cash = 0; x.upi = 0; x.mode = 'Credit'; });
+      cs[5].flag = 'defaulter';
+      const dsale = sales.filter(x => x.customerId === cs[5].id).sort((a, b) => a.ts - b.ts)[0]; if (dsale) { dsale.customerId = cs[5].id; dsale.credit = dsale.total; dsale.cash = 0; dsale.upi = 0; dsale.mode = 'Credit'; }
+      save();
+    }
+    const tf = k => ({ configurable: true, enumerable: false, get: () => (DB[k] || []).filter(x => SES && x.tenantId === SES.tenantId) });
+    Object.defineProperty(DB, 'suppliers', tf('_suppliers')); Object.defineProperty(DB, 'purchases', tf('_purchases')); Object.defineProperty(DB, 'supplierPayments', tf('_supPays'));
+  }
   const subOf = tid => DB.subs && DB.subs[tid];
   function guardWrite(tid, feat) {
     const sub = subOf(tid); if (!sub || role() === 'superadmin') return;
@@ -166,12 +194,12 @@ const DemoAPI = (() => {
       DB = lsGet(DEMO_KEY, null);
       if (!DB || DB.v !== 3 || Date.now() - DB.seededAt > 3 * DAY) { DB = demoSeed(); save(); }
       DB.barcodes = DB.barcodes || {}; DB.bcUnits = DB.bcUnits || {}; DB.customers = DB.customers || []; DB.creditPayments = DB.creditPayments || []; S = DB; S.me = null;
-      ensureSubs();
+      ensureSubs(); ensureExtras();
       const ses = loadSes();
       if (ses && DB.users.find(u => u.id === ses.userId)) { SES = ses; S.me = DB.users.find(u => u.id === ses.userId); return true; }
       return false;
     },
-    reset() { DB = demoSeed(); S = DB; ensureSubs(); save(); },
+    reset() { DB = demoSeed(); S = DB; ensureSubs(); ensureExtras(); save(); },
     demoWorkspaces: () => DB.tenants,
     demoUsers: tid => tid ? DB.users.filter(u => u.tenantId === tid) : DB.users.filter(u => u.role === 'superadmin'),
     async signInDemo(userId, pin) {
@@ -307,6 +335,33 @@ const DemoAPI = (() => {
       DB.users.push({ id: uid('u'), tenantId: id, name: f.owner || 'Owner', username: 'owner', role: 'owner', shopId: null, pin: f.pin || '1234', salary: 0, commission: 0, phone: '', joined: Date.now(), active: true });
       DB.audit.push({ ts: Date.now(), by: 'u0', t: id, a: 'Workspace provisioned', d: t.plan }); save();
     },
+    async addSupplier(f) {
+      if (DB.suppliers.some(x => x.name.toLowerCase() === f.name.trim().toLowerCase())) throw new Error('A supplier with this name already exists');
+      const x = { id: uid('sup'), tenantId: SES.tenantId, name: f.name.trim(), phone: f.phone || '', gstin: f.gstin || '', address: f.address || '', opening: +f.opening || 0, active: true };
+      DB._suppliers.push(x); log('Supplier added', x.name); save(); return x;
+    },
+    async updateSupplier(id, f) { Object.assign(DB._suppliers.find(x => x.id === id), { name: f.name.trim(), phone: f.phone || '', gstin: f.gstin || '', address: f.address || '', opening: +f.opening || 0 }); save(); },
+    async addPurchase(f) {
+      guardWrite(SES.tenantId, 'purchases');
+      DB._purchases.push({ id: uid('pu'), tenantId: SES.tenantId, shopId: f.shopId, supplierId: f.supplierId, invoiceNo: f.invoiceNo || '', date: f.date, amount: +f.amount, bottles: +f.bottles || 0, ref: f.ref || '', note: f.note || '', ts: Date.now() });
+      log('Purchase recorded', `${DB._suppliers.find(x => x.id === f.supplierId).name} · ${f.invoiceNo || ''} · ₹${f.amount}`); save();
+    },
+    async addSupplierPayment(f) {
+      guardWrite(SES.tenantId, 'purchases');
+      DB._supPays.push({ id: uid('spp'), tenantId: SES.tenantId, supplierId: f.supplierId, shopId: f.shopId || null, amount: +f.amount, mode: f.mode, ref: f.ref || '', date: f.date, ts: Date.now(), note: f.note || '' });
+      log('Supplier paid', `${DB._suppliers.find(x => x.id === f.supplierId).name} · ₹${f.amount} ${f.mode}`); save();
+    },
+    async customerProfiles() {
+      const m = {}, live = DB.sales.filter(x => x.tenantId === SES.tenantId && x.status !== 'void' && x.customerId);
+      live.forEach(x => { const r = m[x.customerId] = m[x.customerId] || { visits: 0, spend: 0, first: x.ts, last: x.ts, credit: 0, paid: 0, pq: {}, cr: [] };
+        r.visits++; r.spend += x.total; r.first = Math.min(r.first, x.ts); r.last = Math.max(r.last, x.ts); r.credit += x.credit || 0; if (x.credit > 0) r.cr.push([x.ts, x.credit]); x.items.forEach(i => r.pq[i.pid] = (r.pq[i.pid] || 0) + i.qty); });
+      DB.creditPayments.filter(x => x.tenantId === SES.tenantId).forEach(x => { const r = m[x.customerId] = m[x.customerId] || { visits: 0, spend: 0, first: null, last: null, credit: 0, paid: 0, pq: {}, cr: [] }; r.paid += x.amount; r.lastPaid = Math.max(r.lastPaid || 0, x.ts); });
+      return DB.customers.filter(c => c.tenantId === SES.tenantId).map(c => { const r = m[c.id] || { visits: 0, spend: 0, credit: 0, paid: 0, pq: {}, cr: [] };
+        const fav = Object.entries(r.pq).sort((a, b) => b[1] - a[1])[0]; let run = 0, old = null; r.cr.sort((a, b) => a[0] - b[0]).forEach(([ts, amt]) => { run += amt; if (!old && run > r.paid) old = ts; });
+        return { id: c.id, name: c.name, phone: c.phone, flag: c.flag || '', visits: r.visits, spend: r.spend, first: r.first, last: r.last, fav: fav ? fav[0] : null, favQty: fav ? fav[1] : 0, credit: r.credit, paid: r.paid, due: r.credit - r.paid, lastPaid: r.lastPaid || null, oldestDue: old }; })
+        .sort((a, b) => b.spend - a.spend);
+    },
+    async setCustomerFlag(id, flag, note) { const c = DB.customers.find(x => x.id === id); c.flag = flag; if (note != null) c.note = note; log(flag ? 'Customer marked defaulter' : 'Defaulter flag removed', `${c.name} ${c.phone}`); save(); },
     async adminPlans() { return DB.plans; },
     async adminSavePlan(code, f) { Object.assign(DB.plans.find(p => p.code === code), { price: +f.price, branchPrice: +f.branchPrice, maxLogins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, aiLimit: +f.aiLimit || 0, features: f.features }); log('Plan updated', code); save(); },
     async adminSubs() { return DB.subs; },

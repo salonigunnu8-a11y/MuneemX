@@ -18,7 +18,9 @@ const FEATURES = [
   ['ai', 'AI label scan & AI photo finder'],
   ['branding', 'Own branding (logo, colours)'],
   ['accountant', 'Accountant login (read-only)'],
-  ['custom_reports', 'Custom report formats']];
+  ['custom_reports', 'Custom report formats'],
+  ['purchases', 'Suppliers, purchase invoices & supplier ledger'],
+  ['customers', 'Customer profiles & loyalty tiers']];
 const featureName = k => (FEATURES.find(f => f[0] === k) || [k, k])[1];
 
 // billing cycles: [code, months, label, default discount %]
@@ -27,8 +29,8 @@ const cycleOf = c => CYCLES.find(x => x[0] === c) || CYCLES[0];
 
 const DEFAULT_PLANS = [
   { code: 'starter', name: 'Starter', price: 3999, branchPrice: 999, maxLogins: 3, aiLimit: 0, features: [], sort: 1 },
-  { code: 'pro', name: 'Pro', price: 4999, branchPrice: 999, maxLogins: 8, aiLimit: 0, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl'], sort: 2 },
-  { code: 'ultra', name: 'Ultra', price: 6999, branchPrice: 999, maxLogins: 20, aiLimit: 300, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'transfers', 'moves_report', 'ai', 'branding'], sort: 3 },
+  { code: 'pro', name: 'Pro', price: 4999, branchPrice: 999, maxLogins: 8, aiLimit: 0, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'purchases', 'customers'], sort: 2 },
+  { code: 'ultra', name: 'Ultra', price: 6999, branchPrice: 999, maxLogins: 20, aiLimit: 300, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'transfers', 'moves_report', 'ai', 'branding', 'purchases', 'customers'], sort: 3 },
   { code: 'max', name: 'Max', price: 9999, branchPrice: 999, maxLogins: null, aiLimit: 1000, features: FEATURES.map(f => f[0]), sort: 4 }];
 
 const plansList = () => (S.plans && S.plans.length ? S.plans : DEFAULT_PLANS).slice().sort((a, b) => a.sort - b.sort);
