@@ -294,6 +294,12 @@ const CloudAPI = (() => {
     async openWorkspace(tid) { SES = { ...SES, tenantId: tid, imp: true, shop: 'all' }; saveSes(); await loadWorkspace(tid); },
     async exitWorkspace() { if (channel) { client().removeChannel(channel); channel = null; } SES = { userId: null, tenantId: null, shop: 'all', admin: true }; saveSes(); },
     subscribe(cb) { onChangeCb = cb; },
+    async findPhotos(f) {
+      const { data, error } = await client().functions.invoke('product-photo', { body: { brand: f.brand, name: f.name, pack: f.pack, sizeMl: f.sizeMl, category: f.category, barcode: f.barcode } });
+      if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
+      if (data && data.error) throw new Error(data.error);
+      return data;
+    },
     async aiScan(kind, file, cat) {
       const img = await shrink(file);
       const { data, error } = await client().functions.invoke('ai-scan', { body: { task: kind, image: await blobToB64(img), mediaType: 'image/jpeg', catalog: cat } });

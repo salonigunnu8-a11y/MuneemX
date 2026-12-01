@@ -141,6 +141,13 @@ After any change in `web/`, run `npx cap sync`. Suggested native upgrades for v2
 - **Label** prints sticker sheets with a real Code 128 barcode of the code, so normal scanners read them.
 - **Scan & Sell → Quick scan** shows only products that are in stock at that counter; manual-code items are always listed first.
 
+## 8c. Find product photo (AI)
+
+**Find photo (AI)** in *Enroll a product* and *Edit product* looks up a photo for the brand/variant you typed (edge function `product-photo`).
+- With the `ANTHROPIC_API_KEY` secret set: Claude searches the web, the function reads the product pages, and Claude keeps only photos that clearly show that exact product. Up to 4 choices; tap one to use it.
+- Without the key it still tries free sources (Wikimedia Commons by name, Open Food Facts by barcode).
+- Set the key: Supabase → Edge Functions → Secrets → `ANTHROPIC_API_KEY`. The same key turns on *Fill from label photo* / AI scan.
+
 ## 9. How security works
 
 - **Data isolation:** every table has row-level security. A client can only read its own workspace. A salesman sees only his own bills, and a manager only his own shop.

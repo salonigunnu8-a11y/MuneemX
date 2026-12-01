@@ -287,6 +287,7 @@ const DemoAPI = (() => {
     async openWorkspace(tid) { SES = { ...SES, tenantId: tid, imp: true, shop: 'all' }; log('Admin opened workspace', 'Support access'); save(); saveSes(); },
     async exitWorkspace() { SES = { userId: 'u0', tenantId: null, shop: 'all', admin: true }; saveSes(); },
     subscribe() { },
+    async findPhotos() { throw new Error('Photo search runs in cloud mode (Supabase edge function "product-photo").'); },
     async aiScan(kind, file, cat) {
       // Inside Claude (artifact preview) the page can borrow Claude's vision; otherwise AI needs cloud mode.
       const sample = (window.claude && window.claude.use) ? await window.claude.use('sample').catch(() => null) : null;

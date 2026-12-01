@@ -213,7 +213,8 @@ INV.catalog = function () {
    <div class="row wrap" style="margin-bottom:12px"><button class="btn p" id="cai">${ic('spark')} Fill from label photo</button><button class="btn" id="cbc">${ic('cam')} Barcode from photo</button></div>
    <div id="cmsg"></div>
    <div class="row" style="margin-bottom:12px;align-items:center">${F.img ? `<img class="pimg" src="${F.img.url}" style="width:72px;height:72px">` : `<span class="pimg ph" style="width:72px;height:72px">${ic('cam', 22)}</span>`}
-    <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="cimg">${ic('plus')} ${F.img ? 'Change photo' : 'Add photo'}</button>${F.img ? '<button class="btn sm d" id="cimgx">Remove</button>' : ''}</div></div></div>
+    <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="cimg">${ic('plus')} ${F.img ? 'Change photo' : 'Add photo'}</button><button class="btn sm ai" id="cfind">${ic('spark')} ${t('Find photo (AI)')}</button>${F.img ? '<button class="btn sm d" id="cimgx">Remove</button>' : ''}</div></div></div>
+   ${photoStrip(F.cands, 'cc')}
    <label class="f">Product type</label><div class="seg ptype" style="width:100%;margin-bottom:12px">${PTYPES.map(([k, l]) => `<button data-pt="${k}" class="${F.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
    ${F.type !== 'liquor' ? `<div class="flash info" style="margin:0 0 12px">${F.type === 'desi' ? 'For desi / country liquor without a barcode: give it a short code (e.g. D101). Type or scan that code at billing and stock inward, or print code labels and stick them on the shelf or carton.' : 'Water, soda, cold drinks, snacks, ice, glasses: use the barcode printed on the pack if it has one, otherwise a short code (e.g. X501).'}</div>` : ''}
    <div class="grid g2"><div><label class="f">${F.type === 'other' ? 'Item / brand' : 'Brand'}</label><input data-f="brand" value="${esc(F.brand)}" placeholder="${F.type === 'desi' ? 'e.g. Bhagat Santra' : F.type === 'other' ? 'e.g. Bisleri' : ''}"></div><div><label class="f">Variant</label><input data-f="name" value="${esc(F.name)}" placeholder="${F.type === 'other' ? 'e.g. 1 litre / Masala' : ''}"></div>
@@ -234,6 +235,13 @@ INV.catalog = function () {
   $$('[data-edit]').forEach(b => b.onclick = () => editProductModal(prodById(b.dataset.edit), () => INV.catalog()));
   $$('[data-lbl]').forEach(b => b.onclick = () => labelModal(prodById(b.dataset.lbl)));
   $('#cimg').onclick = () => pickImage(im => { F.img = im; INV.catalog(); });
+  $('#cfind').onclick = async () => {
+    if (!String(F.brand || '').trim()) { toast(t('Enter the brand first.'), 'bad'); $('[data-f=brand]').focus(); return; }
+    const r = await run(() => findProductPhotos({ ...F, sizeMl: +F.sizeMl || 0 }), $('#cfind'));
+    if (!r) return; F.cands = r.list; if (!r.list.length) toast(t(r.note || 'No photo found online for this product.'), 'bad'); else if (r.list.length === 1) { F.img = r.list[0]; F.cands = null; toast(t('Photo added'), 'ok'); }
+    INV.catalog();
+  };
+  $$('[data-cc]').forEach(b => b.onclick = () => { F.img = F.cands[+b.dataset.cc]; F.cands = null; INV.catalog(); });
   if ($('#cimgx')) $('#cimgx').onclick = () => { F.img = null; INV.catalog(); };
   const msg = (h, k) => $('#cmsg').innerHTML = `<div class="flash ${k}" style="margin:0 0 12px">${h}</div>`;
   $('#cbc').onclick = () => fileInput(async f => { msg('Reading barcode…', 'info'); const c = await decodeBarcode(f); if (c) { F.barcode = c; INV.catalog(); msg('Barcode read: <span class="mono">' + esc(c) + '</span>', 'ok'); } else msg('No barcode found in that photo.', 'bad'); });
@@ -259,13 +267,14 @@ INV.catalog = function () {
   };
 };
 function editProductModal(p, done) {
-  const own = !!p.tenantId; let img; // undefined = unchanged
+  const own = !!p.tenantId; let img, cands = null; // img undefined = unchanged
   const draw = () => {
     const cur = img === undefined ? p.img : img === null ? null : img.url;
     modal(`<h2>${ic('box', 18)} Edit product</h2>
     ${own ? '' : `<div class="flash info" style="margin:0 0 12px">MuneemX master product: you can change the MRP, cost and photo for your shops. Name, pack and barcode stay as in the master list.</div>`}
     <div class="row" style="margin-bottom:12px;align-items:center">${cur ? `<img class="pimg" src="${esc(cur)}" style="width:84px;height:84px">` : `<span class="pimg ph" style="width:84px;height:84px">${ic('cam', 24)}</span>`}
-     <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="eimg">${ic('plus')} ${cur ? 'Change photo' : 'Add photo'}</button>${cur ? '<button class="btn sm d" id="eimgx">Remove</button>' : ''}</div></div></div>
+     <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="eimg">${ic('plus')} ${cur ? 'Change photo' : 'Add photo'}</button><button class="btn sm ai" id="efind">${ic('spark')} ${t('Find photo (AI)')}</button>${cur ? '<button class="btn sm d" id="eimgx">Remove</button>' : ''}</div></div></div>
+    ${photoStrip(cands, 'ec')}
     <div class="grid g2"><div><label class="f">Brand</label><input id="eb" value="${esc(p.brand)}" ${own ? '' : 'disabled'}></div><div><label class="f">Variant</label><input id="en" value="${esc(p.name)}" ${own ? '' : 'disabled'}></div>
     <div><label class="f">Category</label><select id="ec" ${own ? '' : 'disabled'}>${CATS.map(c => `<option ${p.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div><label class="f">Pack</label><select id="ep" ${own ? '' : 'disabled'}>${PACKS.map(c => `<option ${p.pack === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -278,6 +287,14 @@ function editProductModal(p, done) {
     if (own) $('#ep').onchange = e => { if (PACK_ML[e.target.value]) $('#es').value = PACK_ML[e.target.value]; };
     $('#eimg').onclick = () => pickImage(im => { keep(); img = im; draw(); restore(); });
     if ($('#eimgx')) $('#eimgx').onclick = () => { keep(); img = null; draw(); restore(); };
+    $('#efind').onclick = async () => {
+      keep(); const f = own ? { brand: $('#eb').value.trim(), name: $('#en').value.trim(), pack: $('#ep').value, sizeMl: +$('#es').value || 0, category: $('#ec').value, barcode: $('#ebc').value.trim() } : p;
+      const r = await run(() => findProductPhotos(f), $('#efind')); if (!r) return;
+      if (!r.list.length) { toast(t(r.note || 'No photo found online for this product.'), 'bad'); return; }
+      if (r.list.length === 1) { img = r.list[0]; cands = null; } else cands = r.list;
+      draw(); restore();
+    };
+    $$('[data-ec]').forEach(b => b.onclick = () => { keep(); img = cands[+b.dataset.ec]; cands = null; draw(); restore(); });
     $('#ex').onclick = closeModal;
     $('#eok').onclick = async () => {
       const f = own ? { brand: $('#eb').value.trim(), name: $('#en').value.trim(), category: $('#ec').value, pack: $('#ep').value, sizeMl: +$('#es').value || 0, barcode: $('#ebc').value.trim(), mrp: +$('#em').value, cost: +$('#eco').value, active: !$('#eact').checked }

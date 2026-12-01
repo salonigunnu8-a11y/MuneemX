@@ -199,6 +199,17 @@ async function makeImage(file, max = 480) {
   return { blob, url: c.toDataURL('image/jpeg', .72) };
 }
 function pickImage(cb) { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = async () => { if (i.files[0]) { try { cb(await makeImage(i.files[0])); } catch (e) { toast(t('Could not read that image'), 'bad'); } } }; i.click(); }
+// AI photo finder: returns [{url, blob, source}] ready to save as the product photo
+async function findProductPhotos(f) {
+  const r = await API.findPhotos(f), out = [];
+  for (const c of (r && r.candidates) || []) {
+    try { const bin = atob(c.data), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      out.push({ ...(await makeImage(new Blob([u8], { type: c.type }))), source: c.source }); } catch (e) { }
+  }
+  return { list: out, note: r && r.note, mode: r && r.mode };
+}
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const photoStrip = (list, attr) => list && list.length ? `<div class="pstrip"><div class="small mute" style="flex-basis:100%">${t('Tap a photo to use it')}</div>${list.map((c, i) => `<button type="button" data-${attr}="${i}" title="${esc(c.source || '')}"><img src="${c.url}" alt=""><span>${esc(hostOf(c.source))}</span></button>`).join('')}</div>` : '';
 function pimg(p, size = 36) {
   const st = `width:${size}px;height:${size}px`;
   return p && p.img ? `<img class="pimg" src="${esc(p.img)}" alt="" style="${st}" loading="lazy">` : `<span class="pimg ph" style="${st};font-size:${Math.round(size * .36)}px">${esc(ini(p ? p.brand : '?'))}</span>`;
