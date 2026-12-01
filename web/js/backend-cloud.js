@@ -356,6 +356,12 @@ const CloudAPI = (() => {
       if (data && data.error) throw new Error(data.error);
       return data;
     },
+    async scanInvoice(body) {
+      const { data, error } = await client().functions.invoke('invoice-scan', { body });
+      if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
+      if (data && data.error) throw new Error(data.error);
+      return data;
+    },
     async aiScan(kind, file, cat) {
       const img = await shrink(file);
       const { data, error } = await client().functions.invoke('ai-scan', { body: { task: kind, image: await blobToB64(img), mediaType: 'image/jpeg', catalog: cat } });

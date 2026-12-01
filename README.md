@@ -29,7 +29,8 @@ MuneemX/
 │  ├─ migrations/            ← schema, security, functions, master catalog (run in order)
 │  ├─ setup/all-in-one.sql   ← the same migrations in one file for the SQL Editor
 │  ├─ setup/make-me-platform-admin.sql
-│  └─ functions/ai-scan/     ← Edge Function: AI label scan (Claude vision)
+│  ├─ functions/ai-scan/     ← Edge Function: AI label scan (Claude vision)
+│  └─ functions/invoice-scan/← Edge Function: AI reads purchase invoices
 ├─ scripts/write-config.mjs  ← Netlify build step
 ├─ netlify.toml
 ├─ capacitor.config.json     ← Android / iOS wrapper
@@ -73,6 +74,7 @@ git push -u origin main
    npx supabase login
    npx supabase link --project-ref <your-project-ref>
    npx supabase functions deploy ai-scan
+   npx supabase functions deploy invoice-scan
    npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
    ```
    The key comes from https://console.anthropic.com. Each scan is one paid API call. Barcode scanning works without it.
@@ -178,3 +180,10 @@ Sign in as the platform admin → **Clients**.
 - The master catalog MRPs are **samples**, and MRPs differ by state. Edit them, or add your own products, before going live.
 - Plan prices in **Clients → Plans** are suggestions only.
 - No offline billing yet. Planned: queue bills on the device and sync them later.
+
+## AI scan of purchase invoices (Inventory → Stock inward, Ultra/Max)
+- Tap **AI scan purchase invoice**, take photos (up to 6 pages) or pick a PDF of the depot / supplier bill.
+- AI reads supplier, invoice no., date, total and every line (cases → bottles, rate, MRP) and matches each line to your catalog.
+- Review screen: fix the product, bottles or cost per line; unmatched lines become **new products** (brand + MRP required; desi gets a D-code, water/soda/snacks an X-code, liquor an EAN if the invoice has none).
+- One tap: new products go into the catalog, cost prices of matched products are updated (optional), stock is received, and the purchase is added to the supplier ledger (new supplier created if needed).
+- Needs the same `ANTHROPIC_API_KEY` secret. Demo mode shows sample lines.

@@ -296,3 +296,6 @@ a.btn{text-decoration:none}
 .subgrid .row>input{min-width:0}
 @media (max-width:900px){.subgrid{grid-template-columns:1fr}}
 .top .shopsel{width:auto;max-width:260px;flex:0 1 auto;min-width:0}.top .chip{white-space:nowrap}
+
+input.need{border-color:var(--bad)!important;background:color-mix(in srgb,var(--bad) 6%,var(--card))}
+.vnew input,.vnew select{padding:6px 8px;font-size:13px}

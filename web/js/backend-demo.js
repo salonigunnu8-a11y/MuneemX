@@ -385,6 +385,19 @@ const DemoAPI = (() => {
     async findPhotos() { throw new Error('Photo search runs in cloud mode (Supabase edge function "product-photo").'); },
     async sendPasswordReset() { throw new Error('Password reset works in cloud mode.'); },
     async changePassword() { throw new Error('Demo accounts use PIN 1234; passwords are for cloud mode.'); },
+    // demo: pretend to read an invoice using products from this workspace
+    async scanInvoice() {
+      await new Promise(r => setTimeout(r, 900));
+      const ps = visibleProducts().filter(p => !OTHER_CATS.includes(p.category)).slice(0, 40), pick = n => ps[(n * 7) % ps.length];
+      const a = pick(1), b = pick(2), c = pick(3);
+      return { supplier: 'Malwa Distributors', invoice_no: 'MD-' + (5600 + Math.floor(Math.random() * 90)), invoice_date: todayIN(), total: 0, note: 'Demo: sample lines — in your live shop AI reads the real invoice.',
+        lines: [
+          { text: `${pname(a)} ${a.sizeMl}ml — 5 cs`, match_id: a.id, brand: a.brand, name: a.name, category: a.category, pack: a.pack, size_ml: a.sizeMl, cases: 5, per_case: caseSize(a), bottles: 5 * caseSize(a), rate: a.cost, mrp: a.mrp, amount: 5 * caseSize(a) * a.cost, confidence: .96 },
+          { text: `${pname(b)} ${b.sizeMl}ml — 2 cs`, match_id: b.id, brand: b.brand, name: b.name, category: b.category, pack: b.pack, size_ml: b.sizeMl, cases: 2, per_case: caseSize(b), bottles: 2 * caseSize(b), rate: Math.round(b.cost * 1.03), mrp: b.mrp, amount: 2 * caseSize(b) * Math.round(b.cost * 1.03), confidence: .91 },
+          { text: `${c.brand} ${c.sizeMl}ml — 1 cs`, match_id: c.id, brand: c.brand, name: c.name, category: c.category, pack: c.pack, size_ml: c.sizeMl, cases: 1, per_case: caseSize(c), bottles: caseSize(c), rate: c.cost, mrp: null, amount: caseSize(c) * c.cost, confidence: .62 },
+          { text: 'Bhagat Masala Santra 180ml — 2 cs', match_id: null, brand: 'Bhagat', name: 'Masala Santra', category: 'Desi liquor', pack: 'Quarter', size_ml: 180, cases: 2, per_case: 48, bottles: 96, rate: 68, mrp: 90, amount: 6528, confidence: .88 },
+          { text: 'Kinley Water 1L — 2 cs', match_id: null, brand: 'Kinley', name: 'Water 1 litre', category: 'Water', pack: 'Bottle', size_ml: 1000, cases: 2, per_case: 12, bottles: 24, rate: 14, mrp: null, amount: 336, confidence: .9 }] };
+    },
     async aiScan(kind, file, cat) {
       // Inside Claude (artifact preview) the page can borrow Claude's vision; otherwise AI needs cloud mode.
       const sample = (window.claude && window.claude.use) ? await window.claude.use('sample').catch(() => null) : null;
