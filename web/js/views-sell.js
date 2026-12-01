@@ -73,17 +73,21 @@ VIEWS.pos = function () {
   if (!shopId) { $('#view').innerHTML = `<div class="card empty"><p>Choose the shop counter you're billing from.</p><button class="btn p" id="pk">Pick shop</button></div>`; $('#pk').onclick = pickShopModal; pickShopModal(); return; }
   if (!CART || CART.shopId !== shopId) CART = { shopId, lines: [], mode: 'Cash', tender: '', split: '', upiOk: false, upiRef: '', approval: null, discType: '%', discVal: '', custName: '', custPhone: '', showCust: false };
   const P = pol(), mine = liveSales([shopId], sod(Date.now())).filter(s => s.userId === (S.me && S.me.id));
-  const popular = visibleProducts().filter(p => p.tenantId === SES.tenantId || (p.w || 0) >= 1.5).sort((a, b) => (b.w || 0) - (a.w || 0)).slice(0, 12);
+  // quick scan: only products that are in stock at this counter, best sellers (last 7 days) first
+  const sold = {}; S.sales.filter(x => x.shopId === shopId && x.status !== 'void' && x.ts > Date.now() - 7 * DAY).forEach(x => x.items.forEach(i => sold[i.pid] = (sold[i.pid] || 0) + i.qty));
+  const inStock = visibleProducts().filter(p => stockOf(shopId, p.id) > 0).sort((a, b) => (sold[b.id] || 0) - (sold[a.id] || 0) || (b.w || 0) - (a.w || 0) || pname(a).localeCompare(pname(b)));
+  const manual = inStock.filter(p => isManualCode(p.barcode)).slice(0, 12), popular = [...manual, ...inStock.filter(p => !manual.includes(p)).slice(0, 18)];
   $('#view').innerHTML = `<div class="pos">
   <div class="grid">
    <div class="card">
     <h3>${ic('scan', 18)} Scan product<span class="sp"></span>${P.requireScan ? `<span class="badge ok">${ic('lock', 12)} Scan-lock on</span>` : '<span class="badge warn">Scan-lock off</span>'}</h3>
-    <div class="scan"><input id="scanin" placeholder="Scan or type barcode ⏎" autocomplete="off" inputmode="numeric"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button><button class="btn" id="aib">${ic('spark')} AI scan</button></div>
+    <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button><button class="btn" id="aib">${ic('spark')} AI scan</button></div>
     <div id="flash"></div>
     <div class="small mute" style="margin-top:8px">USB / Bluetooth scanners work anywhere on this screen. <b>Camera</b> scans live with the phone or webcam. A new bottle barcode is linked to its product once, then it bills every time.</div>
    </div>
-   <div class="card"><h3>Quick scan<span class="sp"></span><span class="small mute">${API.mode === 'demo' ? 'Tap a barcode to simulate a scan' : 'Top sellers — tap to add'}</span></h3>
-    <div class="bars">${popular.map(p => `<button class="bc" data-bc="${p.barcode}"><div class="nm">${p.img ? `<img src="${esc(p.img)}" class="bcimg" alt="">` : ''}${esc(p.brand)} · ${p.pack}</div>${barSvg(p.barcode)}<div class="cd">${p.barcode}</div></button>`).join('')}${API.mode === 'demo' ? `<button class="bc" data-bc="8901234567890"><div class="nm" style="color:var(--bad)">Unknown product</div>${barSvg('8901234567890')}<div class="cd">8901234567890</div></button>` : ''}</div>
+   <div class="card"><h3>Quick scan<span class="sp"></span><span class="small mute">${inStock.length} ${t('in stock at this shop')}${inStock.length > popular.length ? ' · ' + t('top') + ' ' + popular.length : ''}</span></h3>
+    ${popular.length ? `<div class="bars">${popular.map(p => { const code = (linkedCodes(p.id).find(c => ((S.bcUnits || {})[c] || 1) === 1)) || p.barcode, man = isManualCode(code); return `<button class="bc" data-bc="${esc(code)}"><div class="nm">${p.img ? `<img src="${esc(p.img)}" class="bcimg" alt="">` : ''}<span>${esc(p.brand)} · ${p.pack}</span></div>${man ? code128Svg(code, 34) : barSvg(code)}<div class="cd"><span>${esc(code)}</span><span class="stk ${stockOf(shopId, p.id) <= 6 ? 'low' : ''}">${stockOf(shopId, p.id)}</span></div></button>`; }).join('')}${API.mode === 'demo' ? `<button class="bc" data-bc="8901234567890"><div class="nm" style="color:var(--bad)">Unknown product</div>${barSvg('8901234567890')}<div class="cd">8901234567890</div></button>` : ''}</div>`
+    : `<div class="empty">${ic('box', 26)}<div>${t('No stock at this shop yet.')}</div>${['owner', 'manager'].includes(role()) ? `<button class="btn sm" id="goinw" style="margin-top:8px">${t('Go to Stock inward')}</button>` : ''}</div>`}
    </div>
    <div class="card"><h3>${ic('search', 16)} Find without scanning<span class="sp"></span>${P.requireScan && P.override ? '<span class="small mute">Needs manager PIN</span>' : ''}</h3>
     <input id="msearch" placeholder="Search brand, e.g. Royal Stag quarter"><div id="mres"></div></div>
@@ -99,6 +103,7 @@ VIEWS.pos = function () {
   SCAN_HANDLER = code => posScan(code);
   $('#camlive').onclick = () => openCamera(code => posScan(code));
   $$('[data-bc]').forEach(b => b.onclick = () => { posScan(b.dataset.bc); si.focus(); });
+  if ($('#goinw')) $('#goinw').onclick = () => { go('inventory'); SUB = { tab: 'inward' }; VIEWS.inventory(); };
   $('#camb').onclick = () => fileInput(async f => { flash('Reading barcode from photo…', 'info'); const code = await decodeBarcode(f); if (code) posScan(code); else flash('No barcode found in the photo. Try a sharper, closer shot — or use AI scan.', 'bad'); });
   $('#aib').onclick = () => fileInput(async f => {
     flash('<span class="spin dk"></span> AI is reading the label…', 'info');

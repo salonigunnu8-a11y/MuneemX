@@ -182,8 +182,29 @@ INV.links = function () {
   $('#lkcam').onclick = () => openCamera(handle, { continuous: false });
   $$('[data-unl]').forEach(b => b.onclick = async () => { const ok = await run(async () => { await API.unlinkBarcode(b.dataset.unl); return true; }, b); if (ok) INV.links(); });
 };
+function newProdForm(type) {
+  const d = type === 'desi' ? { category: 'Desi liquor', pack: 'Quarter', sizeMl: 180 } : type === 'other' ? { category: 'Water', pack: 'Bottle', sizeMl: 1000 } : { category: 'Whisky', pack: 'Quarter', sizeMl: 180 };
+  return { type, brand: '', name: '', mrp: '', cost: '', barcode: '', img: null, ...d };
+}
+// next free short code: D101, D102 … / X501, X502 …
+function nextCode(prefix) {
+  const used = new Set([...S.products.map(p => String(p.barcode).toUpperCase()), ...Object.keys(S.barcodes || {}).map(c => c.toUpperCase())]);
+  let n = prefix === 'D' ? 101 : 501; while (used.has(prefix + n)) n++; return prefix + n;
+}
+// printable sticker sheet with a real Code 128 barcode for manual codes
+function labelModal(p) {
+  if (!p) return;
+  modal(`<h2>${ic('scan', 18)} Print code labels</h2>
+   <div class="lblprev">${labelHtml(p)}</div>
+   <p class="small mute">Stick these on the shelf, crate or carton. Any USB / Bluetooth scanner or the phone camera reads them, or just type <b class="mono">${esc(p.barcode)}</b> in the scan box.</p>
+   <div class="row"><label class="f" style="margin:0">How many labels</label><input id="lbn" type="number" min="1" max="200" value="12" style="width:90px"></div>
+   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="lbx">Close</button><button class="btn p" id="lbp">Print labels</button></div>`);
+  $('#lbx').onclick = closeModal;
+  $('#lbp').onclick = () => { const n = Math.max(1, Math.min(200, +$('#lbn').value || 1)); closeModal(); printHTML(`<div class="lblsheet">${Array.from({ length: n }, () => labelHtml(p)).join('')}</div>`); };
+}
+const labelHtml = p => `<div class="lbl"><div class="ln">${esc(pname(p))}</div><div class="lp">${esc(p.pack)}${p.sizeMl ? ' · ' + p.sizeMl + (isLiquor(p) ? 'ml' : '') : ''} · MRP ₹${p.mrp}</div>${code128Svg(p.barcode, 40)}<div class="lc">${esc(p.barcode)}</div></div>`;
 INV.catalog = function () {
-  const F = SUB.f || (SUB.f = { brand: '', name: '', category: 'Whisky', pack: 'Quarter', sizeMl: 180, mrp: '', cost: '', barcode: '', img: null });
+  const F = SUB.f || (SUB.f = newProdForm('liquor'));
   const own = S.products.filter(p => p.tenantId === SES.tenantId), master = S.products.filter(p => !p.tenantId);
   SUB.cq = SUB.cq || '';
   let list = [...own, ...master];
@@ -193,19 +214,25 @@ INV.catalog = function () {
    <div id="cmsg"></div>
    <div class="row" style="margin-bottom:12px;align-items:center">${F.img ? `<img class="pimg" src="${F.img.url}" style="width:72px;height:72px">` : `<span class="pimg ph" style="width:72px;height:72px">${ic('cam', 22)}</span>`}
     <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="cimg">${ic('plus')} ${F.img ? 'Change photo' : 'Add photo'}</button>${F.img ? '<button class="btn sm d" id="cimgx">Remove</button>' : ''}</div></div></div>
-   <div class="grid g2"><div><label class="f">Brand</label><input data-f="brand" value="${esc(F.brand)}"></div><div><label class="f">Variant</label><input data-f="name" value="${esc(F.name)}"></div>
-   <div><label class="f">Category</label><select data-f="category">${CATS.map(c => `<option ${F.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-   <div><label class="f">Pack</label><select data-f="pack">${PACKS.map(c => `<option ${F.pack === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-   <div><label class="f">Size (ml)</label><input type="number" data-f="sizeMl" value="${esc(F.sizeMl)}"></div><div><label class="f">MRP ₹</label><input type="number" data-f="mrp" value="${esc(F.mrp)}"></div>
-   <div><label class="f">Cost ₹</label><input type="number" data-f="cost" value="${esc(F.cost)}" placeholder="auto 84% of MRP"></div><div><label class="f">Barcode</label><input data-f="barcode" value="${esc(F.barcode)}" class="mono" placeholder="scan or leave blank"></div></div>
+   <label class="f">Product type</label><div class="seg ptype" style="width:100%;margin-bottom:12px">${PTYPES.map(([k, l]) => `<button data-pt="${k}" class="${F.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+   ${F.type !== 'liquor' ? `<div class="flash info" style="margin:0 0 12px">${F.type === 'desi' ? 'For desi / country liquor without a barcode: give it a short code (e.g. D101). Type or scan that code at billing and stock inward, or print code labels and stick them on the shelf or carton.' : 'Water, soda, cold drinks, snacks, ice, glasses: use the barcode printed on the pack if it has one, otherwise a short code (e.g. X501).'}</div>` : ''}
+   <div class="grid g2"><div><label class="f">${F.type === 'other' ? 'Item / brand' : 'Brand'}</label><input data-f="brand" value="${esc(F.brand)}" placeholder="${F.type === 'desi' ? 'e.g. Bhagat Santra' : F.type === 'other' ? 'e.g. Bisleri' : ''}"></div><div><label class="f">Variant</label><input data-f="name" value="${esc(F.name)}" placeholder="${F.type === 'other' ? 'e.g. 1 litre / Masala' : ''}"></div>
+   <div><label class="f">Category</label><select data-f="category">${(F.type === 'other' ? OTHER_CATS : F.type === 'desi' ? ['Desi liquor'] : LIQ_CATS.filter(c => c !== 'Desi liquor')).map(c => `<option ${F.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+   <div><label class="f">Pack</label><select data-f="pack">${(F.type === 'other' ? ['Bottle', 'Can', 'Packet', 'Piece', 'Pouch'] : PACKS).map(c => `<option ${F.pack === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+   <div><label class="f">${F.type === 'other' ? 'Size (ml / g, optional)' : 'Size (ml)'}</label><input type="number" data-f="sizeMl" value="${esc(F.sizeMl)}"></div><div><label class="f">MRP ₹</label><input type="number" data-f="mrp" value="${esc(F.mrp)}"></div>
+   <div><label class="f">Cost ₹</label><input type="number" data-f="cost" value="${esc(F.cost)}" placeholder="auto 84% of MRP"></div>
+   <div><label class="f">${F.type === 'desi' ? 'Manual code' : F.type === 'other' ? 'Barcode or manual code' : 'Barcode'}</label><div class="row" style="gap:6px"><input data-f="barcode" value="${esc(F.barcode)}" class="mono" placeholder="${F.type === 'liquor' ? 'scan or leave blank' : 'e.g. ' + nextCode(F.type === 'desi' ? 'D' : 'X')}" style="text-transform:${F.type === 'liquor' ? 'none' : 'uppercase'}">${F.type !== 'liquor' ? `<button class="btn" type="button" id="csug" title="Next free code">Auto</button>` : ''}</div></div></div>
    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn p" id="csave">${ic('plus')} Save to database</button></div>
    <p class="small mute">Once saved, the product can be billed by barcode or AI label scan at every shop in this workspace. Unknown products stay locked out of billing.</p></div>
    <div class="card"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">Your catalog</h3><span class="sp"></span><input id="catq" placeholder="Search product or barcode" value="${esc(SUB.cq)}" style="max-width:240px"></div>
    <div class="small mute" style="margin-bottom:8px">${visibleProducts().length} products · ${own.length} added by you · rest from MuneemX master list</div>
-   <div class="tbl"><table><tr><th></th><th>Product</th><th>Pack</th><th>Barcode</th><th class="r">MRP</th><th class="r">Cost</th><th>Source</th><th></th></tr>${list.map(p => `<tr style="${p.active === false ? 'opacity:.5' : ''}"><td style="width:46px">${pimg(p)}</td><td><div class="b small">${esc(pname(p))}</div><div class="small mute">${p.category}${p.active === false ? ' · <span>Hidden</span>' : ''}</div></td><td class="small">${ppack(p)}</td><td class="mono small">${p.barcode}</td><td class="r">${inr(p.mrp)}</td><td class="r">${inr(p.cost)}</td><td>${p.tenantId ? `<span class="badge br">${p.src === 'ai' ? 'AI enrolled' : 'Added'}</span>` : `<span class="badge">Master</span>${p.custom ? ' <span class="badge warn">Edited</span>' : ''}`}</td><td><button class="btn sm" data-edit="${p.id}">Edit</button></td></tr>`).join('')}</table></div></div></div>`;
+   <div class="tbl"><table><tr><th></th><th>Product</th><th>Pack</th><th>Barcode</th><th class="r">MRP</th><th class="r">Cost</th><th>Source</th><th></th></tr>${list.map(p => `<tr style="${p.active === false ? 'opacity:.5' : ''}"><td style="width:46px">${pimg(p)}</td><td><div class="b small">${esc(pname(p))}</div><div class="small mute">${p.category}${p.active === false ? ' · <span>Hidden</span>' : ''}</div></td><td class="small">${ppack(p)}</td><td class="mono small">${p.barcode}</td><td class="r">${inr(p.mrp)}</td><td class="r">${inr(p.cost)}</td><td>${p.tenantId ? `<span class="badge br">${p.src === 'ai' ? 'AI enrolled' : 'Added'}</span>` : `<span class="badge">Master</span>${p.custom ? ' <span class="badge warn">Edited</span>' : ''}`}</td><td><button class="btn sm" data-edit="${p.id}">Edit</button>${p.tenantId && isManualCode(p.barcode) ? ` <button class="btn sm" data-lbl="${p.id}" title="Print code labels">Label</button>` : ''}</td></tr>`).join('')}</table></div></div></div>`;
   $$('[data-f]').forEach(i => i.oninput = i.onchange = () => { F[i.dataset.f] = i.value; if (i.dataset.f === 'pack' && PACK_ML[i.value]) { F.sizeMl = PACK_ML[i.value]; $('[data-f=sizeMl]').value = F.sizeMl; } });
+  $$('[data-pt]').forEach(b => b.onclick = () => { const k = b.dataset.pt; if (F.type === k) return; SUB.f = { ...newProdForm(k), brand: F.brand, name: F.name, mrp: F.mrp, cost: F.cost, img: F.img }; INV.catalog(); });
+  if ($('#csug')) $('#csug').onclick = () => { F.barcode = nextCode(F.type === 'desi' ? 'D' : 'X'); $('[data-f=barcode]').value = F.barcode; };
   $('#catq').oninput = e => { SUB.cq = e.target.value; INV.catalog(); const n = $('#catq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
   $$('[data-edit]').forEach(b => b.onclick = () => editProductModal(prodById(b.dataset.edit), () => INV.catalog()));
+  $$('[data-lbl]').forEach(b => b.onclick = () => labelModal(prodById(b.dataset.lbl)));
   $('#cimg').onclick = () => pickImage(im => { F.img = im; INV.catalog(); });
   if ($('#cimgx')) $('#cimgx').onclick = () => { F.img = null; INV.catalog(); };
   const msg = (h, k) => $('#cmsg').innerHTML = `<div class="flash ${k}" style="margin:0 0 12px">${h}</div>`;
@@ -221,10 +248,14 @@ INV.catalog = function () {
   });
   $('#csave').onclick = async () => {
     const F = SUB.f; if (!F.brand || !F.mrp) { msg('Brand and MRP are required.', 'bad'); return; }
-    let bc = String(F.barcode || '').trim(); if (!bc) bc = ean('200' + String(Date.now()).slice(-9));
-    if (visibleProducts().some(p => p.barcode === bc)) { msg('That barcode already exists in your database.', 'bad'); return; }
+    let bc = String(F.barcode || '').trim();
+    if (F.type !== 'liquor') { bc = bc.toUpperCase(); if (!bc) bc = nextCode(F.type === 'desi' ? 'D' : 'X'); if (!/^[A-Z0-9-]{2,20}$/.test(bc)) { msg('Code can use letters, numbers and - only (2 to 20 characters).', 'bad'); return; } }
+    else if (!bc) bc = ean('200' + String(Date.now()).slice(-9));
+    if (visibleProducts().some(p => String(p.barcode).toUpperCase() === bc.toUpperCase()) || (S.barcodes || {})[bc]) { msg('That code already exists in your database.', 'bad'); return; }
     const p = await run(() => API.addProduct({ brand: F.brand.trim(), name: F.name.trim(), category: F.category, pack: F.pack, sizeMl: +F.sizeMl || 0, mrp: +F.mrp, cost: +F.cost || Math.round(F.mrp * .84), barcode: bc, src: F._ai ? 'ai' : 'manual' }, F.img), $('#csave'));
-    if (p) { SUB.f = null; toast('Saved. Receive stock in “Stock inward” to start selling.', 'ok'); INV.catalog(); }
+    if (p) { const ty = F.type; SUB.f = newProdForm(ty); INV.catalog();
+      toast('Saved. Receive stock in “Stock inward” to start selling.', 'ok');
+      if (ty !== 'liquor') labelModal(p); }
   };
 };
 function editProductModal(p, done) {

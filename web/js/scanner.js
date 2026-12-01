@@ -14,11 +14,11 @@ const normCode = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, '').trim
 // Find a product by barcode: catalog barcode, or a barcode linked by this workspace.
 // Also tolerates UPC-A (12 digits) vs EAN-13 (leading 0) differences between scanners.
 // Cartons: a linked barcode may stand for a carton of N bottles.
-const DEFAULT_CASE = { Full: 12, Half: 24, Quarter: 48, Pint: 12, Can: 24, Bottle: 24, Nip: 96 };
+const DEFAULT_CASE = { Full: 12, Half: 24, Quarter: 48, Pint: 12, Can: 24, Bottle: 24, Nip: 96, Pouch: 50, Piece: 24, Packet: 24 };
 // Look a scanned code up. Returns { p, units } (units = bottles in one scan: 1, or the carton size) or null.
 function lookupCode(raw) {
   const code = normCode(raw); if (!code) return null;
-  const tries = [code]; if (/^\d{12}$/.test(code)) tries.push('0' + code); if (/^0\d{12}$/.test(code)) tries.push(code.slice(1));
+  const tries = [code]; if (/^\d{12}$/.test(code)) tries.push('0' + code); if (/^0\d{12}$/.test(code)) tries.push(code.slice(1)); if (code.toUpperCase() !== code) tries.push(code.toUpperCase());
   const vis = visibleProducts();
   for (const c of tries) {
     const p = vis.find(p => p.barcode === c); if (p) return { p, units: 1 };
@@ -55,7 +55,7 @@ function cq(q, cs) { if (!cs || cs <= 1 || Math.abs(q) < cs) return String(q); c
     if (e.key.length === 1) {
       buf += e.key;
       // scanner set to "no suffix": a fast burst of 8+ characters followed by silence counts as a scan
-      idle = setTimeout(() => { if (buf.length >= 8) fire(); else buf = ''; }, 160);
+      idle = setTimeout(() => { if (buf.length >= 8 || (buf.length >= 3 && lookupCode(buf))) fire(); else buf = ''; }, 160);
     }
   }, true);
 })();
@@ -69,7 +69,7 @@ function autoSubmitBox(input, submit) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const val = normCode(input.value), fast = Date.now() - first < 160 + val.length * 60;
-      if (val.length >= 8 && fast && /^[0-9A-Za-z-]+$/.test(val)) { input.value = ''; submit(val); }
+      if (fast && /^[0-9A-Za-z-]+$/.test(val) && (val.length >= 8 || (val.length >= 3 && lookupCode(val)))) { input.value = ''; submit(val); }
     }, 180);
   });
 }
@@ -198,3 +198,17 @@ function linkBarcodeModal(code, done, opts = {}) {
     draw();
   }
 }
+
+// ---- Code 128 (set B): real, scannable barcodes for manual product codes ----
+const C128P = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232'.split(' ');
+function code128Widths(text) {
+  const vals = [104]; String(text).split('').forEach(ch => { const v = ch.charCodeAt(0) - 32; vals.push(v >= 0 && v <= 94 ? v : 0); });
+  let chk = 104; for (let i = 1; i < vals.length; i++) chk += vals[i] * i; vals.push(chk % 103);
+  return vals.map(v => C128P[v]).join('') + '2331112';
+}
+function code128Svg(text, h = 44) {
+  const w = code128Widths(text); let x = 10, out = '';
+  for (let i = 0; i < w.length; i++) { const n = +w[i]; if (i % 2 === 0) out += `<rect x="${x}" y="0" width="${n}" height="${h}"/>`; x += n; }
+  return `<svg class="c128" viewBox="0 0 ${x + 10} ${h}" preserveAspectRatio="none" fill="currentColor" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
+}
+const isManualCode = c => /[A-Za-z]/.test(String(c || '')) || String(c || '').length < 8;

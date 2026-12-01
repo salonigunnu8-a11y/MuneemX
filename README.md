@@ -134,6 +134,13 @@ After any change in `web/`, run `npx cap sync`. Suggested native upgrades for v2
 - **Reports → Sales report**: Today / Yesterday / This week / Last 7 days / This month / Last month / Custom, any shop or all. One-click **PDF**, **Excel** (8 sheets: summary, daily, shops, products, salesmen, every bill, expenses, stock moves), **Print**, and **WhatsApp to owner** (shares the PDF on phones that allow it; otherwise downloads it and opens WhatsApp with the summary to the number in Settings → Owner WhatsApp number).
 - **Reports → Stock movements**: every receipt, transfer and adjustment by date, with a drill-down per ref.
 
+## 8b. Desi liquor and non-liquor items
+
+- **Inventory → Product catalog → Product type**: *Liquor (has barcode)*, *Desi / no barcode*, or *Water, soda, snacks*.
+- Desi and other items without a barcode get a short manual code (**Auto** gives the next free one: D101, D102… / X501, X502…). Type or scan that code in Scan & Sell, Stock inward and Transfer.
+- **Label** prints sticker sheets with a real Code 128 barcode of the code, so normal scanners read them.
+- **Scan & Sell → Quick scan** shows only products that are in stock at that counter; manual-code items are always listed first.
+
 ## 9. How security works
 
 - **Data isolation:** every table has row-level security. A client can only read its own workspace. A salesman sees only his own bills, and a manager only his own shop.

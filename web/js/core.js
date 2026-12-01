@@ -13,9 +13,14 @@ const VIEWS = {};   // screen renderers, filled by views-*.js
 
 const DAY = 864e5;
 const BIZ = 5 * 36e5; // business day runs 05:00 → 05:00
-const PACKS = ['Full', 'Half', 'Quarter', 'Pint', 'Can', 'Bottle', 'Nip'];
-const PACK_ML = { Full: 750, Half: 375, Quarter: 180, Pint: 650, Can: 500, Bottle: 275, Nip: 90 };
-const CATS = ['Whisky', 'Scotch', 'Rum', 'Vodka', 'Brandy', 'Gin', 'Beer', 'Wine', 'RTD'];
+const PACKS = ['Full', 'Half', 'Quarter', 'Pint', 'Can', 'Bottle', 'Nip', 'Pouch', 'Piece', 'Packet'];
+const PACK_ML = { Full: 750, Half: 375, Quarter: 180, Pint: 650, Can: 500, Bottle: 275, Nip: 90, Pouch: 200, Piece: 0, Packet: 0 };
+const LIQ_CATS = ['Whisky', 'Scotch', 'Rum', 'Vodka', 'Brandy', 'Gin', 'Beer', 'Wine', 'RTD', 'Desi liquor'];
+const OTHER_CATS = ['Water', 'Soda', 'Soft drink', 'Snacks', 'Ice', 'Disposables', 'Other'];
+const CATS = [...LIQ_CATS, ...OTHER_CATS];
+const isLiquor = p => !OTHER_CATS.includes(p && p.category);
+// product types for enrolling: liquor with a printed barcode, desi / no-barcode liquor (manual code), other items
+const PTYPES = [['liquor', 'Liquor (has barcode)'], ['desi', 'Desi / no barcode'], ['other', 'Water, soda, snacks']];
 const ECATS = ['Rent', 'Electricity', 'Salary', 'Transport', 'Tea & snacks', 'Maintenance', 'Security', 'Licence & fees', 'Breakage', 'Police/Local', 'Other'];
 const DEF_POL = { requireScan: true, override: true, mrpLock: true, stockLock: true, ageCheck: false, ageLimit: 21 };
 const PLANS = [

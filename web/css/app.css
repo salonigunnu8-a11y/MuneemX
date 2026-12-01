@@ -265,3 +265,13 @@ a.btn{text-decoration:none}
  body:has(.minicart.show) #toasts{bottom:calc(140px + env(safe-area-inset-bottom))}
 }
 @media (max-width:760px){.scan{flex-wrap:wrap}.scan input{flex:1 1 100%;min-width:0}.scan .btn{flex:1 1 0;justify-content:center;min-height:46px}}
+
+.ptype button{flex:1;font-size:13px;padding:8px 6px}
+.lblprev{display:flex;justify-content:center;margin:6px 0 10px}
+.lbl{width:50mm;border:1px dashed #bbb;border-radius:6px;padding:6px 8px;background:#fff;color:#000;text-align:center;font-family:Arial,sans-serif;break-inside:avoid}
+.lbl .ln{font-weight:700;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lbl .lp{font-size:9px;margin:1px 0 3px}
+.lbl svg.c128{width:100%;height:12mm;display:block;color:#000}.lbl .lc{font-family:monospace;font-size:11px;letter-spacing:.08em;margin-top:2px}
+.lblsheet{display:grid;grid-template-columns:repeat(3,50mm);gap:4mm;justify-content:start}
+.bc svg.c128{width:100%;height:34px;display:block}
+.bc .cd{display:flex;justify-content:space-between;gap:6px}.bc .stk{font-family:var(--font, inherit);font-weight:700;color:var(--ok)}.bc .stk.low{color:var(--warn)}
+.bc .nm{display:flex;align-items:center;gap:6px;min-width:0}.bc .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
