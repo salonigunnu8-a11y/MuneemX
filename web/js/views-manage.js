@@ -7,7 +7,8 @@
 const INV = {};
 VIEWS.inventory = function () {
   SUB.tab = SUB.tab || 'stock';
-  const tabs = [['stock', 'Stock'], ['inward', 'Stock inward'], ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') ? [['transfer', 'Transfer']] : []), ['count', 'Physical count'], ['register', 'Daily register'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
+  const tabs = [['stock', 'Stock'], ['inward', 'Stock inward'], ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') && has('transfers') ? [['transfer', 'Transfer']] : []), ...(has('count') ? [['count', 'Physical count']] : []), ['register', 'Daily register'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
+  if (!tabs.some(x => x[0] === SUB.tab)) SUB.tab = tabs[0][0];
   $('#view').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<a data-t="${k}" class="${SUB.tab === k ? 'on' : ''}">${t}</a>`).join('')}</div><div id="inv"></div>`;
   $$('[data-t]').forEach(a => a.onclick = () => { SUB = { tab: a.dataset.t }; VIEWS.inventory(); });
   INV[SUB.tab]();
@@ -210,10 +211,10 @@ INV.catalog = function () {
   let list = [...own, ...master];
   if (SUB.cq) { const w = SUB.cq.toLowerCase().split(/\s+/); list = list.filter(p => w.every(x => (pname(p) + ' ' + p.pack + ' ' + p.barcode + ' ' + p.category).toLowerCase().includes(x))); }
   $('#inv').innerHTML = `<div class="grid g12"><div class="card"><h3>Enroll a product</h3>
-   <div class="row wrap" style="margin-bottom:12px"><button class="btn p" id="cai">${ic('spark')} Fill from label photo</button><button class="btn" id="cbc">${ic('cam')} Barcode from photo</button></div>
+   <div class="row wrap" style="margin-bottom:12px">${has('ai') ? `<button class="btn p" id="cai">${ic('spark')} Fill from label photo</button>` : ''}<button class="btn" id="cbc">${ic('cam')} Barcode from photo</button></div>
    <div id="cmsg"></div>
    <div class="row" style="margin-bottom:12px;align-items:center">${F.img ? `<img class="pimg" src="${F.img.url}" style="width:72px;height:72px">` : `<span class="pimg ph" style="width:72px;height:72px">${ic('cam', 22)}</span>`}
-    <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="cimg">${ic('plus')} ${F.img ? 'Change photo' : 'Add photo'}</button><button class="btn sm ai" id="cfind">${ic('spark')} ${t('Find photo (AI)')}</button>${F.img ? '<button class="btn sm d" id="cimgx">Remove</button>' : ''}</div></div></div>
+    <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="cimg">${ic('plus')} ${F.img ? 'Change photo' : 'Add photo'}</button>${has('ai') ? `<button class="btn sm ai" id="cfind">${ic('spark')} ${t('Find photo (AI)')}</button>` : ''}${F.img ? '<button class="btn sm d" id="cimgx">Remove</button>' : ''}</div></div></div>
    ${photoStrip(F.cands, 'cc')}
    <label class="f">Product type</label><div class="seg ptype" style="width:100%;margin-bottom:12px">${PTYPES.map(([k, l]) => `<button data-pt="${k}" class="${F.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
    ${F.type !== 'liquor' ? `<div class="flash info" style="margin:0 0 12px">${F.type === 'desi' ? 'For desi / country liquor without a barcode: give it a short code (e.g. D101). Type or scan that code at billing and stock inward, or print code labels and stick them on the shelf or carton.' : 'Water, soda, cold drinks, snacks, ice, glasses: use the barcode printed on the pack if it has one, otherwise a short code (e.g. X501).'}</div>` : ''}
@@ -235,7 +236,7 @@ INV.catalog = function () {
   $$('[data-edit]').forEach(b => b.onclick = () => editProductModal(prodById(b.dataset.edit), () => INV.catalog()));
   $$('[data-lbl]').forEach(b => b.onclick = () => labelModal(prodById(b.dataset.lbl)));
   $('#cimg').onclick = () => pickImage(im => { F.img = im; INV.catalog(); });
-  $('#cfind').onclick = async () => {
+  if ($('#cfind')) $('#cfind').onclick = async () => {
     if (!String(F.brand || '').trim()) { toast(t('Enter the brand first.'), 'bad'); $('[data-f=brand]').focus(); return; }
     const r = await run(() => findProductPhotos({ ...F, sizeMl: +F.sizeMl || 0 }), $('#cfind'));
     if (!r) return; F.cands = r.list; if (!r.list.length) toast(t(r.note || 'No photo found online for this product.'), 'bad'); else if (r.list.length === 1) { F.img = r.list[0]; F.cands = null; toast(t('Photo added'), 'ok'); }
@@ -245,7 +246,7 @@ INV.catalog = function () {
   if ($('#cimgx')) $('#cimgx').onclick = () => { F.img = null; INV.catalog(); };
   const msg = (h, k) => $('#cmsg').innerHTML = `<div class="flash ${k}" style="margin:0 0 12px">${h}</div>`;
   $('#cbc').onclick = () => fileInput(async f => { msg('Reading barcode…', 'info'); const c = await decodeBarcode(f); if (c) { F.barcode = c; INV.catalog(); msg('Barcode read: <span class="mono">' + esc(c) + '</span>', 'ok'); } else msg('No barcode found in that photo.', 'bad'); });
-  $('#cai').onclick = () => fileInput(async f => {
+  if ($('#cai')) $('#cai').onclick = () => fileInput(async f => {
     msg('<span class="spin dk"></span> AI is reading the label…', 'info');
     if (!F.img) { try { F.img = await makeImage(f); } catch (e) { } }
     try {
@@ -273,7 +274,7 @@ function editProductModal(p, done) {
     modal(`<h2>${ic('box', 18)} Edit product</h2>
     ${own ? '' : `<div class="flash info" style="margin:0 0 12px">MuneemX master product: you can change the MRP, cost and photo for your shops. Name, pack and barcode stay as in the master list.</div>`}
     <div class="row" style="margin-bottom:12px;align-items:center">${cur ? `<img class="pimg" src="${esc(cur)}" style="width:84px;height:84px">` : `<span class="pimg ph" style="width:84px;height:84px">${ic('cam', 24)}</span>`}
-     <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="eimg">${ic('plus')} ${cur ? 'Change photo' : 'Add photo'}</button><button class="btn sm ai" id="efind">${ic('spark')} ${t('Find photo (AI)')}</button>${cur ? '<button class="btn sm d" id="eimgx">Remove</button>' : ''}</div></div></div>
+     <div><div class="b small">Product photo <span class="mute">(optional)</span></div><div class="row" style="margin-top:6px"><button class="btn sm" id="eimg">${ic('plus')} ${cur ? 'Change photo' : 'Add photo'}</button>${has('ai') ? `<button class="btn sm ai" id="efind">${ic('spark')} ${t('Find photo (AI)')}</button>` : ''}${cur ? '<button class="btn sm d" id="eimgx">Remove</button>' : ''}</div></div></div>
     ${photoStrip(cands, 'ec')}
     <div class="grid g2"><div><label class="f">Brand</label><input id="eb" value="${esc(p.brand)}" ${own ? '' : 'disabled'}></div><div><label class="f">Variant</label><input id="en" value="${esc(p.name)}" ${own ? '' : 'disabled'}></div>
     <div><label class="f">Category</label><select id="ec" ${own ? '' : 'disabled'}>${CATS.map(c => `<option ${p.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -287,7 +288,7 @@ function editProductModal(p, done) {
     if (own) $('#ep').onchange = e => { if (PACK_ML[e.target.value]) $('#es').value = PACK_ML[e.target.value]; };
     $('#eimg').onclick = () => pickImage(im => { keep(); img = im; draw(); restore(); });
     if ($('#eimgx')) $('#eimgx').onclick = () => { keep(); img = null; draw(); restore(); };
-    $('#efind').onclick = async () => {
+    if ($('#efind')) $('#efind').onclick = async () => {
       keep(); const f = own ? { brand: $('#eb').value.trim(), name: $('#en').value.trim(), pack: $('#ep').value, sizeMl: +$('#es').value || 0, category: $('#ec').value, barcode: $('#ebc').value.trim() } : p;
       const r = await run(() => findProductPhotos(f), $('#efind')); if (!r) return;
       if (!r.list.length) { toast(t(r.note || 'No photo found online for this product.'), 'bad'); return; }
@@ -350,14 +351,15 @@ function payCalc(u) {
 VIEWS.staff = function () {
   SUB.tab = SUB.tab || 'team';
   const ids = scope(); const staff = tUsers().filter(u => u.role !== 'owner' && ids.includes(u.shopId));
-  const tabs = [['team', 'Team & payroll'], ['att', 'Attendance'], ['adv', 'Advances']];
+  const tabs = has('salary') ? [['team', 'Team & payroll'], ['att', 'Attendance'], ['adv', 'Advances']] : [['team', 'Team']];
+  if (!tabs.some(x => x[0] === SUB.tab)) SUB.tab = tabs[0][0];
   const mk = monthKey(), d = new Date(Date.now() - BIZ), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
   let body = '';
   if (SUB.tab === 'team') {
     const rows = staff.map(u => ({ u, c: payCalc(u) }));
     body = `<div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><div class="l">Staff</div><div class="v">${staff.length}</div></div><div class="card kpi"><div class="l">Payroll so far (${d.toLocaleDateString('en-IN', { month: 'short' })})</div><div class="v">${inr(sum(rows, r => r.c.net))}</div></div><div class="card kpi"><div class="l">Commission earned</div><div class="v">${inr(sum(rows, r => r.c.com))}</div></div><div class="card kpi"><div class="l">Advances this month</div><div class="v">${inr(sum(rows, r => r.c.adv))}</div></div></div>
     <div class="card"><h3>Team<span class="sp"></span>${role() === 'owner' ? `<button class="btn sm p" id="addst">${ic('plus')} Add staff</button>` : ''}</h3><div class="tbl"><table><tr><th>Name</th><th>Role · Shop</th><th class="r">Monthly salary</th><th class="r">P / ½ / A</th><th class="r">Sales (month)</th><th class="r">Earned</th><th class="r">Commission</th><th class="r">Advance</th><th class="r">Payable</th><th></th></tr>
-    ${rows.map(({ u, c }) => `<tr><td><div class="row"><div class="av">${ini(u.name)}</div><div><div class="b small">${esc(u.name)}</div><div class="small mute">@${esc(u.username || '')} · ${esc(u.phone || '')}</div></div></div></td><td class="small">${u.role} · ${esc(shopById(u.shopId)?.name)}</td><td class="r">${inr(u.salary)}</td><td class="r small">${c.P} / ${c.H} / ${c.A}</td><td class="r">${inrK(c.sales)}</td><td class="r">${inr(c.earned)}</td><td class="r">${u.commission ? inr(c.com) + ` <span class="small mute">(${u.commission}%)</span>` : '—'}</td><td class="r">${c.adv ? '−' + inr(c.adv) : ''}</td><td class="r b">${inr(c.net)}</td><td>${c.paid ? '<span class="badge ok">Paid</span>' : `<button class="btn sm" data-pay="${u.id}">Pay</button>`}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No staff yet</td></tr>'}</table></div>
+    ${rows.map(({ u, c }) => `<tr><td><div class="row"><div class="av">${ini(u.name)}</div><div><div class="b small">${esc(u.name)}</div><div class="small mute">@${esc(u.username || '')} · ${esc(u.phone || '')}</div></div></div></td><td class="small">${u.role} · ${esc(shopById(u.shopId)?.name)}</td><td class="r">${inr(u.salary)}</td><td class="r small">${c.P} / ${c.H} / ${c.A}</td><td class="r">${inrK(c.sales)}</td><td class="r">${inr(c.earned)}</td><td class="r">${u.commission ? inr(c.com) + ` <span class="small mute">(${u.commission}%)</span>` : '—'}</td><td class="r">${c.adv ? '−' + inr(c.adv) : ''}</td><td class="r b">${inr(c.net)}</td><td>${c.paid ? '<span class="badge ok">Paid</span>' : has('salary') ? `<button class="btn sm" data-pay="${u.id}">Pay</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No staff yet</td></tr>'}</table></div>
     <p class="small mute">Earned = monthly salary ÷ ${dim} days × (present + ½ half-days). Commission is a % of the salesman's locked bills. Paying posts a Salary expense.</p></div>`;
   }
   if (SUB.tab === 'att') {
@@ -402,7 +404,8 @@ VIEWS.staff = function () {
 const REP = {};
 VIEWS.reports = function () {
   SUB.tab = SUB.tab || 'close';
-  const tabs = [['close', 'Day close'], ['sales', 'Sales report'], ['moves', 'Stock movements'], ['pl', 'Monthly P&L'], ['brands', 'Brand performance'], ['audit', 'Audit trail']];
+  const tabs = [['close', 'Day close'], ['sales', 'Sales report'], ...(has('moves_report') ? [['moves', 'Stock movements']] : []), ...(has('pl') ? [['pl', 'Monthly P&L'], ['brands', 'Brand performance']] : []), ['audit', 'Audit trail']];
+  if (!tabs.some(x => x[0] === SUB.tab)) SUB.tab = tabs[0][0];
   $('#view').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<a data-t="${k}" class="${SUB.tab === k ? 'on' : ''}">${t}</a>`).join('')}</div><div id="rep"></div>`;
   $$('[data-t]').forEach(a => a.onclick = () => { SUB = { tab: a.dataset.t, rk: SUB.rk, rf: SUB.rf, rt: SUB.rt, rs: SUB.rs }; VIEWS.reports(); });
   REP[SUB.tab]();
@@ -467,11 +470,11 @@ REP.audit = function () {
 VIEWS.settings = function () {
   const t = tenant(), P = pol();
   const sw = (k, l, d) => `<div class="sw"><div><div class="b">${l}</div><div class="small mute">${d}</div></div><label class="tg"><input type="checkbox" data-pol="${k}" ${P[k] ? 'checked' : ''}><span></span></label></div>`;
-  $('#view').innerHTML = `<div class="grid g2"><div class="card"><h3>White-label branding</h3><div class="grid">
+  $('#view').innerHTML = `${subscriptionCard()}<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Business details & branding${has('branding') ? '' : '<span class="sp"></span><span class="badge">Logo & colours: Ultra / Max</span>'}</h3><div class="grid">
    <div class="row"><div class="mark" style="width:54px;height:54px;font-size:18px">${esc(t.logo)}</div><div><div class="b" style="font-size:16px">${esc(t.name)}</div><div class="small mute">Workspace code: <span class="mono">${esc(t.slug)}</span></div></div></div>
-   <div class="grid g2"><div><label class="f">Business name</label><input id="bn" value="${esc(t.name)}"></div><div><label class="f">Logo initials</label><input id="bl" value="${esc(t.logo)}" maxlength="3"></div></div>
-   <div><label class="f">Tagline</label><input id="bt" value="${esc(t.tagline)}"></div>
-   <div class="grid g2"><div><label class="f">Brand colour</label><input id="bc" type="color" value="${t.color}" style="height:42px;padding:4px"></div><div><label class="f">Workspace code (staff type this to sign in)</label><input id="bs" value="${esc(t.slug)}" class="mono" ${API.mode === 'cloud' ? 'disabled title="Fixed after creation because staff logins use it"' : ''}></div></div>
+   <div class="grid g2"><div><label class="f">Business name</label><input id="bn" value="${esc(t.name)}"></div><div><label class="f">Logo initials</label><input id="bl" value="${esc(t.logo)}" maxlength="3" ${has('branding') ? '' : 'disabled'}></div></div>
+   <div><label class="f">Tagline</label><input id="bt" value="${esc(t.tagline)}" ${has('branding') ? '' : 'disabled'}></div>
+   <div class="grid g2"><div><label class="f">Brand colour</label><input id="bc" type="color" value="${t.color}" style="height:42px;padding:4px" ${has('branding') ? '' : 'disabled'}></div><div><label class="f">Workspace code (staff type this to sign in)</label><input id="bs" value="${esc(t.slug)}" class="mono" ${API.mode === 'cloud' ? 'disabled title="Fixed after creation because staff logins use it"' : ''}></div></div>
    <div><label class="f">Receipt footer</label><input id="bf" value="${esc(t.footer)}"></div>
    <div><label class="f">Owner WhatsApp number (reports are sent here)</label><input id="bwa" value="${esc(P.ownerPhone || '')}" inputmode="tel" placeholder="98XXXXXXXX"></div>
    <button class="btn p" id="bsave">Save branding</button></div></div>

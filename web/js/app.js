@@ -13,7 +13,7 @@ const NAV = [
   { k: 'dashboard', t: 'Dashboard', i: 'grid', roles: ['owner', 'manager'] },
   { k: 'pos', t: 'Scan & Sell', i: 'scan', roles: ['owner', 'manager', 'salesman'] },
   { k: 'bills', t: 'Bills', i: 'receipt', roles: ['owner', 'manager', 'salesman'] },
-  { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'] },
+  { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'], feat: 'udhar' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
   { k: 'expenses', t: 'Expenses', i: 'wallet', roles: ['owner', 'manager'] },
   { k: 'staff', t: 'Staff & Salary', i: 'users', roles: ['owner', 'manager'] },
@@ -22,7 +22,7 @@ const NAV = [
 
 function setBrand(c) { document.documentElement.style.setProperty('--brand', c || '#6d28d9'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c || '#6d28d9'; }
 function homeView() { return role() === 'superadmin' ? 'platform' : role() === 'salesman' ? 'pos' : 'dashboard'; }
-function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role())); }
+function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role()) && (!n.feat || has(n.feat))); }
 function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
 
 // password-reset links land here with #access_token=…&type=recovery (or #error=… when expired)
@@ -196,7 +196,7 @@ function render() {
   SCAN_HANDLER = null; closeCamera();
   const t = SES.tenantId ? tenant() : null;
   setBrand(t ? t.color : '#0f766e');
-  const nav = NAV.filter(n => n.roles.includes(role()));
+  const nav = NAV.filter(n => n.roles.includes(role()) && (!n.feat || has(n.feat)));
   const title = (NAV.find(n => n.k === VIEW) || {}).t || '';
   const shops = t ? tShops() : [];
   const bar = bottomNav(nav), live = t ? (API.mode === 'demo' ? `<button class="chip" id="simbtn" title="Generates demo sales every few seconds"><span class="dot ${S.sim ? 'live' : ''}"></span><span class="lt">${S.sim ? 'Live demo on' : 'Live demo off'}</span></button>` : `<span class="chip"><span class="dot live"></span><span class="lt">Live</span></span>`) : '';
@@ -216,7 +216,7 @@ function render() {
     <span class="tools">${toolsHtml()}</span>
     <span class="chip uchip"><span class="av" style="width:22px;height:22px;font-size:10px">${ini(me().name)}</span>${esc(String(me().name).split(/[ @]/)[0])} · ${role()}</span>
    </div>
-   <div class="content" id="view"></div>
+   <div id="subbar">${subBanner()}</div><div class="content" id="view"></div>
   </main>${bar}</div>`;
   wireShell();
   $$('.nav a,.bnav a').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.k; if (k === '__more') { openDrawer(); return; } closeDrawer(true); k === '__out' ? logout() : k === '__pw' ? changePasswordModal() : go(k); });

@@ -282,3 +282,16 @@ a.btn{text-decoration:none}
 .pstrip button:hover{border-color:var(--brand)}
 .pstrip img{width:84px;height:84px;object-fit:contain;display:block}
 .pstrip span{font-size:10px;color:#6b7280;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.subbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 24px;font-size:13.5px;font-weight:600;border-bottom:1px solid var(--line)}
+.subbar:empty{display:none}.subbar.bad{background:color-mix(in srgb,var(--bad) 12%,var(--card));color:var(--bad)}
+.subbar.warn{background:color-mix(in srgb,var(--warn) 14%,var(--card));color:color-mix(in srgb,var(--warn) 80%,#000)}
+.subbar.info{background:color-mix(in srgb,var(--brand) 10%,var(--card));color:var(--brand)}
+#subbar:empty{display:none}
+.modal.wide{max-width:1080px;width:calc(100vw - 32px)}
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.warnc{color:var(--warn)}
+@media (max-width:760px){.fgrid{grid-template-columns:1fr}.subbar{padding:8px 12px;font-size:12.5px}}
+.subgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
+.subgrid .row>input{min-width:0}
+@media (max-width:900px){.subgrid{grid-template-columns:1fr}}

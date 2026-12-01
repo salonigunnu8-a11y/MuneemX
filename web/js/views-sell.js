@@ -71,6 +71,7 @@ VIEWS.dashboard = function () {
 VIEWS.pos = function () {
   const shopId = posShop();
   if (!shopId) { $('#view').innerHTML = `<div class="card empty"><p>Choose the shop counter you're billing from.</p><button class="btn p" id="pk">Pick shop</button></div>`; $('#pk').onclick = pickShopModal; pickShopModal(); return; }
+  if (CART && CART.mode === 'Credit' && !has('udhar')) CART.mode = 'Cash';
   if (!CART || CART.shopId !== shopId) CART = { shopId, lines: [], mode: 'Cash', tender: '', split: '', upiOk: false, upiRef: '', approval: null, discType: '%', discVal: '', custName: '', custPhone: '', showCust: false };
   const P = pol(), mine = liveSales([shopId], sod(Date.now())).filter(s => s.userId === (S.me && S.me.id));
   // quick scan: only products that are in stock at this counter, best sellers (last 7 days) first
@@ -81,7 +82,7 @@ VIEWS.pos = function () {
   <div class="grid">
    <div class="card">
     <h3>${ic('scan', 18)} Scan product<span class="sp"></span>${P.requireScan ? `<span class="badge ok">${ic('lock', 12)} Scan-lock on</span>` : '<span class="badge warn">Scan-lock off</span>'}</h3>
-    <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button><button class="btn" id="aib">${ic('spark')} AI scan</button></div>
+    <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button>${has('ai') ? `<button class="btn" id="aib">${ic('spark')} AI scan</button>` : ''}</div>
     <div id="flash"></div>
     <div class="small mute" style="margin-top:8px">USB / Bluetooth scanners work anywhere on this screen. <b>Camera</b> scans live with the phone or webcam. A new bottle barcode is linked to its product once, then it bills every time.</div>
    </div>
@@ -105,7 +106,7 @@ VIEWS.pos = function () {
   $$('[data-bc]').forEach(b => b.onclick = () => { posScan(b.dataset.bc); si.focus(); });
   if ($('#goinw')) $('#goinw').onclick = () => { go('inventory'); SUB = { tab: 'inward' }; VIEWS.inventory(); };
   $('#camb').onclick = () => fileInput(async f => { flash('Reading barcode from photo…', 'info'); const code = await decodeBarcode(f); if (code) posScan(code); else flash('No barcode found in the photo. Try a sharper, closer shot — or use AI scan.', 'bad'); });
-  $('#aib').onclick = () => fileInput(async f => {
+  if ($('#aib')) $('#aib').onclick = () => fileInput(async f => {
     flash('<span class="spin dk"></span> AI is reading the label…', 'info');
     try {
       const r = await aiIdentify(f); const p = r.match_id && prodById(r.match_id);
@@ -148,7 +149,7 @@ function addToCart(p, m, n = 1) {
 }
 function cartCalc() {
   const gross = sum(CART.lines, l => l.qty * l.price);
-  const dv = Math.max(0, +CART.discVal || 0);
+  const dv = has('discount') ? Math.max(0, +CART.discVal || 0) : 0;
   const disc = CART.discType === '%' ? Math.round(gross * Math.min(dv, 100) / 100) : Math.round(dv);
   const net = gross - disc, discOk = disc === 0 || disc < gross;
   const tender = +CART.tender || 0, splitCash = Math.min(+CART.split || 0, net);
@@ -171,14 +172,14 @@ function renderCart() {
   c.innerHTML = `${CART.lines.length ? CART.lines.map((l, i) => { const p = prodById(l.pid); return `<div class="cartline"><div class="row" style="min-width:0;gap:8px">${pimg(p, 34)}<div style="min-width:0"><div class="b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pname(p))}</div><div class="small mute">${ppack(p)} · MRP ${inr(l.price)} ${mb[l.m]}</div></div></div><div class="qty"><button data-q="${i}" data-d="-1">−</button><span>${l.qty}</span><button data-q="${i}" data-d="1">+</button></div><div class="b" style="min-width:64px;text-align:right">${inr(l.qty * l.price)}</div></div>`; }).join('') : `<div class="empty">${ic('scan', 28)}<div>Scan a bottle to start the bill</div></div>`}
   <div class="row" style="margin:14px 0 2px"><span class="mute">${qty} item${qty === 1 ? '' : 's'}</span><span class="sp"></span><span class="mute small" id="cgross" style="text-decoration:line-through;${K.disc ? '' : 'display:none'}">${inr(K.gross)}</span><span class="total" id="cnet">${inr(K.net)}</span></div>
   ${P.mrpLock ? `<div class="small mute" style="margin-bottom:10px">${ic('lock', 12)} Prices locked at MRP</div>` : ''}
-  <div class="opt"><div class="row"><span class="b small">Discount</span><span class="small mute">(optional)</span><span class="sp"></span>
+  <div class="opt" ${has('discount') ? '' : 'style="display:none"'}><div class="row"><span class="b small">Discount</span><span class="small mute">(optional)</span><span class="sp"></span>
     <div class="seg sm">${['%', '₹'].map(x => `<button class="${CART.discType === x ? 'on' : ''}" data-dt="${x}">${x}</button>`).join('')}</div>
     <input id="discv" type="number" inputmode="decimal" min="0" value="${esc(CART.discVal)}" placeholder="0" style="width:90px;text-align:right"></div>
     <div class="small" id="cdisc" style="margin-top:4px;${K.disc ? '' : 'display:none'}"><span class="${K.disc < K.gross ? 'up' : 'down'}">− ${inr(K.disc)}</span> <span class="mute"><span>off</span> ${inr(K.gross)}</span></div></div>
   <div class="opt">${showCust ? `<div class="row"><span class="b small">Customer</span><span class="small mute">${credit ? '' : '(optional)'}</span>${credit ? '<span class="badge warn">Required for Udhar</span>' : ''}<span class="sp"></span>${credit ? '' : '<button class="btn sm" id="custx">Hide</button>'}</div>
     <div class="row" style="margin-top:6px"><input id="cname" placeholder="Customer name" value="${esc(CART.custName)}" autocomplete="off"><input id="cphone" placeholder="Mobile number" inputmode="tel" value="${esc(CART.custPhone)}" autocomplete="off" maxlength="14" style="max-width:150px"></div>`
     : `<button class="btn sm" id="custadd">${ic('plus')} Add customer name &amp; mobile</button>`}</div>
-  <div class="seg" style="width:100%;margin:10px 0">${['Cash', 'UPI', 'Split', 'Credit'].map(m => `<button style="flex:1" class="${CART.mode === m ? 'on' : ''}" data-mode="${m}">${modeLabel(m)}</button>`).join('')}</div>
+  <div class="seg" style="width:100%;margin:10px 0">${['Cash', 'UPI', 'Split', ...(has('udhar') ? ['Credit'] : [])].map(m => `<button style="flex:1" class="${CART.mode === m ? 'on' : ''}" data-mode="${m}">${modeLabel(m)}</button>`).join('')}</div>
   ${CART.mode === 'Cash' ? `<div class="row"><div class="sp"><label class="f">Cash received</label><input id="tender" type="number" inputmode="numeric" value="${esc(CART.tender)}" placeholder="${K.net}"></div><div class="sp"><label class="f">Return change</label><div class="b" style="font-size:20px;padding:6px 0" id="chg">${K.tender >= K.net && K.tender ? inr(K.tender - K.net) : '—'}</div></div></div>` :
     credit ? `<div class="flash info" style="margin:0">${ic('book', 14)} <span>Full bill amount goes to the customer's udhar (credit). It shows under Udhar until it is paid.</span></div>` :
     `${CART.mode === 'Split' ? `<label class="f">Cash part</label><input id="splitc" type="number" inputmode="numeric" value="${esc(CART.split)}" placeholder="0"><div class="small mute" style="margin:4px 0 8px">UPI part: <b>${inr(K.net - K.splitCash)}</b></div>` : ''}

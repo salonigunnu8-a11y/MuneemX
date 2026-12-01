@@ -130,7 +130,24 @@ const DemoAPI = (() => {
     if (c) { if (name) c.name = name; return c.id; }
     c = { id: uid('c'), tenantId: SES.tenantId, name, phone }; DB.customers.push(c); return c.id;
   }
+  function ensureSubs() {
+      if (!DB.plans) { DB.plans = JSON.parse(JSON.stringify(DEFAULT_PLANS)); const t0 = todayIN(); DB.subs = {}; DB._subPays = [];
+        DB.tenants.forEach((t, i) => { const n = DB.shops.filter(x => x.tenantId === t.id).length;
+          DB.subs[t.id] = i === 0 ? { tenantId: t.id, plan: 'ultra', monthlyPrice: 6499, branches: Math.max(0, n - 1), branchPrice: 899, cycle: 'annual', discountPct: 15, discountFlat: 0, gstPct: 18, start: addDays(t0, -40), end: addMonths(addDays(t0, -40), 12), graceDays: 7, status: 'active', maxLogins: null, extraFeatures: [], notes: 'Demo: custom price ₹6,499 + ₹899 per branch' }
+            : { tenantId: t.id, plan: 'pro', monthlyPrice: 4999, branches: Math.max(0, n - 1), branchPrice: 999, cycle: 'monthly', discountPct: 0, discountFlat: 0, gstPct: 18, start: addDays(t0, -9), end: addDays(t0, 5), graceDays: 7, status: 'trial', maxLogins: null, extraFeatures: [], notes: '' }; });
+        const s1 = DB.subs[DB.tenants[0].id], q = subQuote(s1); DB._subPays.push({ id: uid('sp'), tenantId: s1.tenantId, amount: Math.round(q.total), paidOn: s1.start, mode: 'Bank transfer', ref: 'NEFT 4471', months: 12, from: s1.start, to: s1.end, note: 'Annual' });
+        save(); }
+      Object.defineProperty(DB, 'sub', { configurable: true, enumerable: false, get: () => SES && DB.subs[SES.tenantId] || null });
+      Object.defineProperty(DB, 'subPays', { configurable: true, enumerable: false, get: () => (DB._subPays || []).filter(x => SES && (x.tenantId === SES.tenantId || role() === 'superadmin')), set: v => { DB._subPays = v; } });
+  }
+  const subOf = tid => DB.subs && DB.subs[tid];
+  function guardWrite(tid, feat) {
+    const sub = subOf(tid); if (!sub || role() === 'superadmin') return;
+    const st = subState(sub); if (st === 'expired' || st === 'cancelled') throw new Error(`MuneemX subscription has ${st === 'expired' ? 'expired' : 'been cancelled'}. Renew to continue — the app is read-only until then.`);
+    if (feat && !subFeatures(sub).has(feat)) throw new Error(`${featureName(feat)} is not included in this plan. Ask MuneemX to upgrade.`);
+  }
   function commit(shopId, userId, lines, pay) {
+    guardWrite(DB.shops.find(s => s.id === shopId).tenantId, pay.mode === 'Credit' ? 'udhar' : pay.discount > 0 ? 'discount' : null);
     const sh = DB.shops.find(s => s.id === shopId);
     lines = lines.filter(l => l.qty > 0);
     const sale = { tenantId: sh.tenantId, shopId, userId, ts: Date.now(), items: lines.map(l => { const p = prodById(l.pid); return { pid: l.pid, qty: l.qty, price: p.mrp, cost: p.cost, m: l.m }; }), mode: pay.mode, upiRef: pay.upiRef || '', status: 'locked' };
@@ -149,11 +166,12 @@ const DemoAPI = (() => {
       DB = lsGet(DEMO_KEY, null);
       if (!DB || DB.v !== 3 || Date.now() - DB.seededAt > 3 * DAY) { DB = demoSeed(); save(); }
       DB.barcodes = DB.barcodes || {}; DB.bcUnits = DB.bcUnits || {}; DB.customers = DB.customers || []; DB.creditPayments = DB.creditPayments || []; S = DB; S.me = null;
+      ensureSubs();
       const ses = loadSes();
       if (ses && DB.users.find(u => u.id === ses.userId)) { SES = ses; S.me = DB.users.find(u => u.id === ses.userId); return true; }
       return false;
     },
-    reset() { DB = demoSeed(); S = DB; save(); },
+    reset() { DB = demoSeed(); S = DB; ensureSubs(); save(); },
     demoWorkspaces: () => DB.tenants,
     demoUsers: tid => tid ? DB.users.filter(u => u.tenantId === tid) : DB.users.filter(u => u.role === 'superadmin'),
     async signInDemo(userId, pin) {
@@ -200,10 +218,12 @@ const DemoAPI = (() => {
       return ids.map(id => { const arr = DB.sales.filter(s => s.shopId === id).sort((a, b) => a.ts - b.ts); let prev = '00000000', bad = 0; for (const s of arr) { if (s.prev !== prev || hashSale(s) !== s.hash) bad++; prev = s.hash; } return { id, n: arr.length, bad }; });
     },
     async receiveStock(shopId, ref, party, lines) {
+      guardWrite(SES.tenantId);
       lines.forEach(l => { DB.stock[shopId][l.pid] = (DB.stock[shopId][l.pid] || 0) + l.q; DB.moves.push({ id: uid('m'), shopId, ts: Date.now(), pid: l.pid, qty: l.q, type: 'inward', ref, party, by: SES.userId }); });
       log('Stock received', `${shopById(shopId).name} · ${ref} · ${sum(lines, l => l.q)} units`); save();
     },
     async transferStock(f, t, lines) {
+      guardWrite(SES.tenantId, 'transfers');
       if (!(role() === 'owner' || (role() === 'manager' && S.me.shopId === f))) throw new Error('Only the owner, or the manager of the sending shop, can transfer stock');
       for (const l of lines) if (stockOf(f, l.pid) < l.q) throw new Error(`Not enough stock at ${shopById(f).name}: ${pname(prodById(l.pid))} has only ${stockOf(f, l.pid)}`);
       const d = new Date(), ref = 'TRF-' + String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
@@ -228,7 +248,7 @@ const DemoAPI = (() => {
       if (p.tenantId) Object.assign(p, f, { img: im }); else Object.assign(p, { mrp: f.mrp, cost: f.cost, img: im, custom: true });
       log('Product edited', `${pname(p)} ${p.pack} · MRP ₹${p.mrp}`); save(); return p;
     },
-    async addExpense(e) { DB.expenses.push({ id: uid('e'), tenantId: SES.tenantId, ts: Date.now(), by: SES.userId, ...e }); log('Expense added', `${e.cat} ${inr(e.amount)}`); save(); },
+    async addExpense(e) { guardWrite(SES.tenantId); DB.expenses.push({ id: uid('e'), tenantId: SES.tenantId, ts: Date.now(), by: SES.userId, ...e }); log('Expense added', `${e.cat} ${inr(e.amount)}`); save(); },
     async setAttendance(memberId, day, st) { DB.attendance[memberId] = DB.attendance[memberId] || {}; DB.attendance[memberId][day] = st; save(); },
     async addAdvance(memberId, amount, note) { DB.advances.push({ id: uid('a'), userId: memberId, ts: Date.now(), amount, note }); log('Advance given', `${userById(memberId).name} ${inr(amount)}`); save(); },
     async paySalary(memberId, month, net, approverId, pin) {
@@ -241,11 +261,13 @@ const DemoAPI = (() => {
     async saveTenant(patch) { Object.assign(tenant(), patch); log('Settings updated', Object.keys(patch).join(', ')); save(); },
     async saveShop(id, patch) { Object.assign(shopById(id), patch); save(); },
     async addShop() {
-      const t = tenant(), n = tShops().length + 1;
+      const t = tenant(), n = tShops().length + 1, sub = subOf(t.id);
+      if (sub && role() !== 'superadmin' && n > subShopLimit(sub)) throw new Error(`Your plan allows ${subShopLimit(sub)} shop(s). Ask MuneemX to add a branch (₹${sub.branchPrice} per month).`);
       const s = { id: uid('s'), tenantId: t.id, name: 'New shop ' + n, code: t.logo.slice(0, 2) + String.fromCharCode(64 + n), address: t.city, license: '', upi: t.slug + n + '@upi', seq: 0, lastHash: '00000000' };
       DB.shops.push(s); DB.stock[s.id] = {}; visibleProducts().forEach(p => DB.stock[s.id][p.id] = 0); log('Shop added', s.name); save();
     },
     async addStaff(f) {
+      { const sub = subOf(SES.tenantId), lim = subLoginLimit(sub); if (sub && lim != null && role() !== 'superadmin' && tUsers().filter(u => u.active !== false).length >= lim) throw new Error(`Your plan allows ${lim} staff logins. Ask MuneemX to upgrade the plan.`); }
       if (tUsers().some(u => u.username === f.username)) throw new Error('Username already used');
       const u = { id: uid('u'), tenantId: SES.tenantId, name: f.name, username: f.username, role: f.role, shopId: f.shopId, pin: f.pin, salary: f.salary, commission: f.commission, phone: f.phone, joined: Date.now(), active: true };
       DB.users.push(u); DB.attendance[u.id] = {}; log('Staff added', `${u.name} (${u.role})`); save();
@@ -266,6 +288,7 @@ const DemoAPI = (() => {
     },
     async customerBills(cid) { return DB.sales.filter(x => x.customerId === cid).sort((a, b) => b.ts - a.ts); },
     async receiveCredit(cid, amount, mode, shopId, note) {
+      guardWrite(SES.tenantId);
       const r = (await this.creditSummary()).find(x => x.id === cid); if (!r || amount <= 0 || amount > r.due) throw new Error(`Amount must be between ₹1 and the due amount (₹${r ? r.due : 0})`);
       DB.creditPayments.push({ id: uid('cp'), tenantId: SES.tenantId, shopId, customerId: cid, amount, mode, note: note || '', ts: Date.now(), by: SES.userId });
       log('Udhar received', `${r.name} · ₹${amount} · ${mode}`); save();
@@ -284,6 +307,23 @@ const DemoAPI = (() => {
       DB.users.push({ id: uid('u'), tenantId: id, name: f.owner || 'Owner', username: 'owner', role: 'owner', shopId: null, pin: f.pin || '1234', salary: 0, commission: 0, phone: '', joined: Date.now(), active: true });
       DB.audit.push({ ts: Date.now(), by: 'u0', t: id, a: 'Workspace provisioned', d: t.plan }); save();
     },
+    async adminPlans() { return DB.plans; },
+    async adminSavePlan(code, f) { Object.assign(DB.plans.find(p => p.code === code), { price: +f.price, branchPrice: +f.branchPrice, maxLogins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, aiLimit: +f.aiLimit || 0, features: f.features }); log('Plan updated', code); save(); },
+    async adminSubs() { return DB.subs; },
+    async adminSetSub(tid, x) {
+      if (x.end < x.start) throw new Error('End date is before the start date');
+      DB.subs[tid] = { ...x, tenantId: tid, monthlyPrice: +x.monthlyPrice, branches: +x.branches || 0, branchPrice: +x.branchPrice, discountPct: +x.discountPct || 0, discountFlat: +x.discountFlat || 0, gstPct: +x.gstPct || 0, graceDays: +x.graceDays || 0, maxLogins: x.maxLogins === '' || x.maxLogins == null ? null : +x.maxLogins };
+      const t = DB.tenants.find(z => z.id === tid); t.plan = planByCode(x.plan).name; t.status = x.status === 'cancelled' ? 'suspended' : 'active'; log('Subscription updated', t.name); save();
+    },
+    async adminPayments(tid) { return (DB._subPays || []).filter(x => x.tenantId === tid).sort((a, b) => b.paidOn.localeCompare(a.paidOn)); },
+    async adminAddPayment(tid, f) {
+      const sub = DB.subs[tid]; if (!sub) throw new Error('Set a plan for this client first');
+      let from = null, to = null;
+      if (+f.months > 0) { from = [addDays(sub.end, 1), f.paidOn || todayIN()].sort()[1]; to = addDays(addMonths(from, +f.months), -1); sub.end = to; sub.status = 'active'; if (from < sub.start) sub.start = from; }
+      DB._subPays.push({ id: uid('sp'), tenantId: tid, amount: +f.amount, paidOn: f.paidOn || todayIN(), mode: f.mode, ref: f.ref || '', months: +f.months || 0, from, to, note: f.note || '' }); save();
+      return sub.end;
+    },
+    async adminDeletePayment(id) { DB._subPays = DB._subPays.filter(x => x.id !== id); save(); },
     async openWorkspace(tid) { SES = { ...SES, tenantId: tid, imp: true, shop: 'all' }; log('Admin opened workspace', 'Support access'); save(); saveSes(); },
     async exitWorkspace() { SES = { userId: 'u0', tenantId: null, shop: 'all', admin: true }; saveSes(); },
     subscribe() { },

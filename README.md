@@ -148,6 +148,15 @@ After any change in `web/`, run `npx cap sync`. Suggested native upgrades for v2
 - Without the key it still tries free sources (Wikimedia Commons by name, Open Food Facts by barcode).
 - Set the key: Supabase → Edge Functions → Secrets → `ANTHROPIC_API_KEY`. The same key turns on *Fill from label photo* / AI scan.
 
+## 8d. Client plans & billing (platform admin)
+
+Sign in as the platform admin → **Clients**.
+- **Plans (default prices):** Starter ₹3,999 · Pro ₹4,999 · Ultra ₹6,999 · Max ₹9,999, ₹999 per extra branch. **Edit** changes a plan's default price, branch price, login limit, AI limit and features.
+- **Plan & billing** per client: plan, *custom* monthly price, extra branches and branch price, billing cycle (monthly / quarterly / half-yearly / annual — standard 0 / 5 / 10 / 15% off), *custom* discount % and extra ₹ discount, GST, start / valid-till dates, status (trial / active / cancelled), grace days, login limit override, extra features. A live quote shows the total and can be copied or sent on WhatsApp.
+- **Record a payment** (amount, date, mode, UTR, months to extend) — moves *valid till* forward and keeps a payment history.
+- The app follows the plan: features outside the plan are hidden; staff-login and shop limits are checked in the database; after *valid till* + grace days the client becomes read-only (no new bills, stock, expenses). Owners see their plan and payments in **Settings**, and a banner 7 days before expiry.
+- New clients start on a 14-day trial of the chosen plan.
+
 ## 9. How security works
 
 - **Data isolation:** every table has row-level security. A client can only read its own workspace. A salesman sees only his own bills, and a manager only his own shop.

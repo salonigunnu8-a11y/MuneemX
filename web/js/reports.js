@@ -27,8 +27,9 @@ const rangeLabel = (a, b) => b - a <= DAY ? fmtD(a) : `${fmtD(a)} – ${fmtD(b -
 function rangeBar(onChange) {
   SUB.rk = SUB.rk || 'today'; SUB.rf = SUB.rf || dk(Date.now() - 6 * DAY); SUB.rt = SUB.rt || dk(Date.now());
   const shopSel = role() === 'owner' && tShops().length > 1 ? `<select id="rgs" style="width:auto"><option value="all">All shops</option>${tShops().map(s => `<option value="${s.id}" ${SUB.rs === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '';
-  const html = `<div class="row wrap" style="gap:8px"><div class="seg" style="flex-wrap:wrap">${RANGES.map(([k, l]) => `<button data-rk="${k}" class="${SUB.rk === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${SUB.rk === 'custom' ? `<input type="date" id="rgf" value="${SUB.rf}" style="width:auto"><span class="mute">→</span><input type="date" id="rgt" value="${SUB.rt}" style="width:auto">` : ''}${shopSel}</div>`;
+  const RG = has('reports_range') ? RANGES : RANGES.slice(0, 2); if (!RG.some(r => r[0] === SUB.rk)) SUB.rk = 'today';
+  const html = `<div class="row wrap" style="gap:8px"><div class="seg" style="flex-wrap:wrap">${RG.map(([k, l]) => `<button data-rk="${k}" class="${SUB.rk === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${has('reports_range') ? '' : '<span class="small mute">Today and yesterday on your plan · upgrade for weekly, monthly and custom ranges</span>'}${SUB.rk === 'custom' ? `<input type="date" id="rgf" value="${SUB.rf}" style="width:auto"><span class="mute">→</span><input type="date" id="rgt" value="${SUB.rt}" style="width:auto">` : ''}${shopSel}</div>`;
   const wire = () => {
     $$('[data-rk]').forEach(b => b.onclick = () => { SUB.rk = b.dataset.rk; onChange(); });
     if ($('#rgf')) $('#rgf').onchange = e => { SUB.rf = e.target.value; onChange(); };
