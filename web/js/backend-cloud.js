@@ -205,8 +205,9 @@ const CloudAPI = (() => {
       await refreshStock(); return n;
     },
     async uploadImage(blob) {
-      const path = `${SES.tenantId}/${uid('img')}.jpg`;
-      const { error } = await client().storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+      const ext = (blob.type || '').includes('png') ? 'png' : (blob.type || '').includes('webp') ? 'webp' : 'jpg', path = `${SES.tenantId}/${uid('img')}.${ext}`;
+      if (!SES.tenantId) throw new Error('Photo upload failed: no workspace selected');
+      const { error } = await client().storage.from('product-images').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false, cacheControl: '31536000' });
       if (error) throw new Error('Photo upload failed: ' + error.message);
       return client().storage.from('product-images').getPublicUrl(path).data.publicUrl;
     },
