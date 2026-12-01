@@ -136,7 +136,7 @@ td.r,th.r{text-align:right}
 @keyframes sp{to{transform:rotate(360deg)}}
 .lock{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--ok);font-weight:600}
 @media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g21,.g12,.g3{grid-template-columns:1fr}.pos{grid-template-columns:1fr}}
-@media (max-width:760px){.shell{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:8px;gap:4px;align-items:center}.logo{padding:0 8px 0 0}.logo .n,.logo .t,.side .foot{display:none}.nav{display:flex;gap:2px}.nav a span{display:none}.content{padding:14px}.top{padding:10px 14px;flex-wrap:wrap}.g2{grid-template-columns:1fr}.login{grid-template-columns:1fr}.login .hero{padding:28px}.login .hero h2{font-size:28px}.login .feat{display:none}}
+@media (max-width:760px){.content{padding:14px}.g2{grid-template-columns:1fr}.login{grid-template-columns:1fr}.login .hero{padding:28px}.login .hero h2{font-size:28px}.login .feat{display:none}}
 
 /* ---- additions for the app build ---- */
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -185,3 +185,83 @@ a.btn{text-decoration:none}
 .prep{font:12px/1.4 Arial,sans-serif;color:#000}.prep h1{font-size:18px;margin:0 0 4px}.prep h2{font-size:14px;margin:16px 0 6px}.prep .pm{color:#555;font-size:11px}
 .prep table.pt{width:100%;border-collapse:collapse;margin-bottom:6px}.prep .pt th,.prep .pt td{border:1px solid #bbb;padding:3px 6px;text-align:left;font-size:11px}.prep .pt th{background:#eee}.prep .pt td.r{text-align:right}
 @media print{body.printing>*{display:none!important}body.printing #printarea{display:block!important;visibility:visible}body.printing #printarea *{visibility:visible}body.printing{background:#fff}@page{size:A4;margin:12mm}}
+
+/* ===== App shell for phones & tablets: slide-out menu + bottom bar ===== */
+.burger,.dclose,.duser,.dtools,.scrim,.bnav{display:none}
+.burger,.dclose{border:0;background:transparent;color:inherit;padding:6px;border-radius:10px;display:none;place-items:center;cursor:pointer}
+.side .sp{min-width:0}.side .logo .n,.side .logo .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1024px){
+ .shell{display:block;min-height:100vh}
+ .side{position:fixed;left:0;top:0;bottom:0;height:100%;width:min(84vw,300px);z-index:90;transform:translateX(-104%);transition:transform .26s cubic-bezier(.2,.8,.2,1);overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));box-shadow:0 0 40px rgba(0,0,0,.35);overscroll-behavior:contain}
+ body.drawer .side{transform:none}
+ .scrim{display:block;position:fixed;inset:0;background:rgba(8,10,14,.5);z-index:85;opacity:0;pointer-events:none;transition:opacity .26s}
+ body.drawer .scrim{opacity:1;pointer-events:auto}
+ body.drawer{overflow:hidden}
+ .burger{display:grid;margin-left:-6px}
+ .dclose{display:grid;color:#c9ced6}
+ .logo{padding:2px 4px 14px 8px}
+ .duser{display:flex;gap:10px;align-items:center;margin:0 4px 12px;padding:10px;border-radius:12px;background:rgba(255,255,255,.06)}
+ .duser .av{width:36px;height:36px;font-size:13px;flex:none}
+ .duser .n{color:#fff;font-weight:700;font-size:14px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .duser .t{font-size:12px;color:#8c93a0;text-transform:capitalize;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .nav a{padding:11px 12px;font-size:15px}
+ .dtools{display:flex;gap:8px;margin:12px 4px 0;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+ .dtools button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#c9ced6;font-weight:600;font-size:13px;cursor:pointer}
+ .side .foot{margin-top:14px}
+ .top{padding:calc(8px + env(safe-area-inset-top)) 16px 8px;gap:8px;min-height:56px;box-shadow:0 1px 0 var(--line)}
+ .top h1{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+ .top .tools{display:flex;gap:6px;flex:none}.top .chip{white-space:nowrap;flex:none}
+ .shopsel{width:auto;max-width:220px;flex:0 1 auto;min-width:0;padding:7px 28px 7px 12px;font-size:13px;border-radius:999px}
+ .bnav{justify-content:center}.bnav a{max-width:130px}
+ .content{padding:16px 16px 24px}
+ .hasbar .content{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+ .bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.06)}
+ .bnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;color:var(--mute);text-decoration:none;font-size:11px;font-weight:600;border-radius:12px;-webkit-tap-highlight-color:transparent;min-width:0}
+ .bnav a .bi{display:grid;place-items:center;width:46px;height:30px;border-radius:999px;transition:background .15s}
+ .bnav a.on{color:var(--brand)}
+ .bnav a.on .bi{background:color-mix(in srgb,var(--brand) 14%,transparent)}
+ .bnav a.fab .bi{width:56px;height:56px;margin-top:-26px;background:var(--brand);color:#fff;border-radius:18px;box-shadow:0 8px 20px color-mix(in srgb,var(--brand) 45%,transparent);border:4px solid var(--card)}
+ .bnav a.fab{color:var(--ink)}
+ .bnav a.fab.on .bi{background:var(--brand)}
+ .bl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+ #toasts{left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));align-items:center}
+ body:has(.bnav) #toasts{bottom:calc(84px + env(safe-area-inset-bottom))}
+ .demo-bar{padding:5px 16px;font-size:11.5px}
+ .imp{padding:8px 16px;flex-wrap:wrap}
+ .tabs{margin:-4px -16px 14px;padding:0 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+ .tabs::-webkit-scrollbar{display:none}
+ .tbl{-webkit-overflow-scrolling:touch}
+ .cartcard{position:static}
+}
+/* phones */
+@media (max-width:760px){
+ .top .tools,.top .uchip{display:none}
+ .top .chip .lt{display:none}
+ .top .chip{padding:6px 8px}
+ .shopsel{width:auto;max-width:42vw;padding:7px 28px 7px 10px;font-size:13px;border-radius:999px}
+ .shopchip span{max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .content{padding:12px 12px 20px}
+ .hasbar .content{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+ .tabs{margin:-2px -12px 12px;padding:0 8px}
+ .card{padding:14px;border-radius:14px}
+ .kpi .v{font-size:20px}
+ .row.wrap>.sp{display:none}
+ .modal-bg{place-items:end center;padding:0}
+ .modal{border-radius:20px 20px 0 0;max-height:92vh;padding:18px 16px calc(18px + env(safe-area-inset-bottom));animation:sheet .22s ease-out}
+ .modal::before{content:"";display:block;width:40px;height:4px;border-radius:4px;background:var(--line);margin:-6px auto 12px}
+ input,select,textarea{font-size:16px}
+ .btn{min-height:40px}
+}
+/* tablets keep the tools in the app bar */
+@media (min-width:761px) and (max-width:1024px){.top .uchip{display:none}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@keyframes sheet{from{transform:translateY(40px);opacity:.6}to{transform:none;opacity:1}}
+@media print{.bnav,.scrim,.burger{display:none!important}}
+
+.minicart{display:none}
+@media (max-width:1024px){
+ .minicart.show{display:flex;align-items:center;gap:10px;position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:55;border:0;border-radius:14px;padding:12px 14px;background:var(--ink);color:var(--card);font-weight:600;font-size:14px;box-shadow:0 10px 28px rgba(0,0,0,.25);cursor:pointer;animation:sheet .2s ease-out}
+ .minicart b{font-size:16px}.minicart .go{background:var(--brand);color:#fff;border-radius:9px;padding:6px 10px;font-size:13px}
+ .hasbar .content:has(.minicart.show){padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+ body:has(.minicart.show) #toasts{bottom:calc(140px + env(safe-area-inset-bottom))}
+}
+@media (max-width:760px){.scan{flex-wrap:wrap}.scan input{flex:1 1 100%;min-width:0}.scan .btn{flex:1 1 0;justify-content:center;min-height:46px}}

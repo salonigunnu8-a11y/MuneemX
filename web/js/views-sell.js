@@ -159,6 +159,8 @@ function cartCalc() {
 function renderCart() {
   const c = $('#cart'); if (!c) return; const P = pol();
   const qty = sum(CART.lines, l => l.qty), K = cartCalc();
+  let mc = $('#minicart'); if (!mc) { mc = document.createElement('button'); mc.id = 'minicart'; mc.className = 'minicart'; $('#view').appendChild(mc); mc.onclick = () => $('.cartcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  mc.classList.toggle('show', qty > 0); mc.innerHTML = `${ic('receipt', 18)}<span>${qty} ${t(qty === 1 ? 'item' : 'items')}</span><span class="sp"></span><b>${inr(K.net)}</b><span class="go">${t('View bill')} →</span>`;
   const mb = { scan: '<span class="badge ok">Scanned</span>', ai: '<span class="badge br">AI</span>', ovr: '<span class="badge warn">Override</span>', man: '<span class="badge">Manual</span>' };
   const credit = CART.mode === 'Credit', showCust = CART.showCust || credit;
   c.innerHTML = `${CART.lines.length ? CART.lines.map((l, i) => { const p = prodById(l.pid); return `<div class="cartline"><div class="row" style="min-width:0;gap:8px">${pimg(p, 34)}<div style="min-width:0"><div class="b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pname(p))}</div><div class="small mute">${ppack(p)} · MRP ${inr(l.price)} ${mb[l.m]}</div></div></div><div class="qty"><button data-q="${i}" data-d="-1">−</button><span>${l.qty}</span><button data-q="${i}" data-d="1">+</button></div><div class="b" style="min-width:64px;text-align:right">${inr(l.qty * l.price)}</div></div>`; }).join('') : `<div class="empty">${ic('scan', 28)}<div>Scan a bottle to start the bill</div></div>`}

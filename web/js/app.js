@@ -151,23 +151,27 @@ function render() {
   const nav = NAV.filter(n => n.roles.includes(role()));
   const title = (NAV.find(n => n.k === VIEW) || {}).t || '';
   const shops = t ? tShops() : [];
+  const bar = bottomNav(nav), live = t ? (API.mode === 'demo' ? `<button class="chip" id="simbtn" title="Generates demo sales every few seconds"><span class="dot ${S.sim ? 'live' : ''}"></span><span class="lt">${S.sim ? 'Live demo on' : 'Live demo off'}</span></button>` : `<span class="chip"><span class="dot live"></span><span class="lt">Live</span></span>`) : '';
+  const shopPick = role() === 'owner' && shops.length > 1 ? `<select id="shopsel" class="shopsel">${['all', ...shops.map(s => s.id)].map(id => `<option value="${id}" ${SES.shop === id ? 'selected' : ''}>${id === 'all' ? 'All shops (' + shops.length + ')' : esc(shopById(id).name)}</option>`).join('')}</select>` : t && role() !== 'superadmin' && posShop() ? `<span class="chip shopchip">${ic('store', 14)}<span>${esc(shopById(posShop()).name)}</span></span>` : '';
   $('#app').innerHTML = `${SES.imp ? `<div class="imp">${ic('shield', 16)} Platform admin viewing <b>${esc(t.name)}</b> as owner${API.mode === 'cloud' ? ' (read-only)' : ''}. Actions are logged. <span class="sp"></span><button class="btn sm" id="impx">Exit workspace</button></div>` : ''}
-  ${API.mode === 'demo' ? `<div class="demo-bar">${ic('cloud', 14)} Demo mode — sample data in this browser. Connect Supabase to go live.</div>` : ''}
-  <div class="shell"><aside class="side">
-   <div class="logo"><div class="mark">${esc(t ? t.logo : 'MX')}</div><div><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div></div>
+  ${API.mode === 'demo' ? `<div class="demo-bar">${ic('cloud', 14)} <span>Demo mode — sample data in this browser. Connect Supabase to go live.</span></div>` : ''}
+  <div class="shell ${bar ? 'hasbar' : ''}"><div class="scrim" id="scrim"></div><aside class="side" id="side">
+   <div class="logo"><div class="mark">${esc(t ? t.logo : 'MX')}</div><div class="sp"><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div><button class="dclose" id="dclose" aria-label="Close menu">${ic('x', 20)}</button></div>
+   <div class="duser"><span class="av">${ini(me().name)}</span><div class="sp"><div class="n">${esc(me().name)}</div><div class="t">${role()}${t && posShop() ? ' · ' + esc(shopById(posShop()).name) : ''}</div></div></div>
    <nav class="nav">${nav.map(n => `<a href="#${n.k}" data-k="${n.k}" class="${n.k === VIEW ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span></a>`).join('')}
     <a data-k="__out" href="#">${ic('out')}<span>Sign out</span></a></nav>
+   <div class="dtools"><button id="dlang">${ic('globe', 16)}<span>${LANG.cur === 'hi' ? 'English' : 'हिन्दी'}</span></button><button id="dtheme">${ic(isDark() ? 'sun' : 'moon', 16)}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button></div>
    <div class="foot">Powered by MuneemX</div>
   </aside><main>
-   <div class="top"><h1>${title}</h1><span class="sp"></span>
-    ${role() === 'owner' && shops.length > 1 ? `<select id="shopsel" style="width:auto">${['all', ...shops.map(s => s.id)].map(id => `<option value="${id}" ${SES.shop === id ? 'selected' : ''}>${id === 'all' ? 'All shops (' + shops.length + ')' : esc(shopById(id).name)}</option>`).join('')}</select>` : t && role() !== 'superadmin' && posShop() ? `<span class="chip">${esc(shopById(posShop()).name)}</span>` : ''}
-    ${t ? (API.mode === 'demo' ? `<button class="chip" id="simbtn" title="Generates demo sales every few seconds"><span class="dot ${S.sim ? 'live' : ''}"></span>${S.sim ? 'Live demo on' : 'Live demo off'}</button>` : `<span class="chip"><span class="dot live"></span>Live</span>`) : ''}
-    ${toolsHtml()}
-    <span class="chip"><span class="av" style="width:22px;height:22px;font-size:10px">${ini(me().name)}</span>${esc(String(me().name).split(/[ @]/)[0])} · ${role()}</span>
+   <div class="top"><button class="burger" id="burger" aria-label="Open menu">${ic('menu', 22)}</button><h1>${title}</h1><span class="sp"></span>
+    ${shopPick}${live}
+    <span class="tools">${toolsHtml()}</span>
+    <span class="chip uchip"><span class="av" style="width:22px;height:22px;font-size:10px">${ini(me().name)}</span>${esc(String(me().name).split(/[ @]/)[0])} · ${role()}</span>
    </div>
    <div class="content" id="view"></div>
-  </main></div>`;
-  $$('.nav a').forEach(a => a.onclick = e => { e.preventDefault(); a.dataset.k === '__out' ? logout() : go(a.dataset.k); });
+  </main>${bar}</div>`;
+  wireShell();
+  $$('.nav a,.bnav a').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.k; if (k === '__more') { openDrawer(); return; } closeDrawer(true); k === '__out' ? logout() : go(k); });
   wireTools(render);
   if ($('#shopsel')) $('#shopsel').onchange = e => { SES.shop = e.target.value; saveSes(); CART = null; render(); };
   if ($('#simbtn')) $('#simbtn').onclick = () => { S.sim = !S.sim; API.save(); render(); toast(S.sim ? 'Live demo: sales will stream in from salesmen' : 'Live demo paused'); };
@@ -175,6 +179,37 @@ function render() {
   try { (VIEWS[VIEW] || VIEWS.dashboard)(); } catch (e) { console.error(e); $('#view').innerHTML = `<div class="card flash bad">Something went wrong on this screen: ${esc(errText(e))}</div>`; }
   LASTSALES = S.sales.length;
 }
+
+/* ---- phone / tablet: slide-out menu + bottom bar ---- */
+function bottomNav(nav) {
+  const has = k => nav.some(n => n.k === k), N = k => nav.find(n => n.k === k);
+  const r = role(); let keys;
+  if (r === 'superadmin') keys = ['platform', 'ideas'];
+  else if (r === 'salesman') keys = ['pos', 'bills'];
+  else keys = ['dashboard', 'bills', 'pos', 'inventory'];
+  keys = keys.filter(has); if (!keys.length) return '';
+  const label = { dashboard: 'Home', pos: 'Scan', bills: 'Bills', inventory: 'Stock', platform: 'Clients', ideas: 'Roadmap' };
+  const icon = { dashboard: 'home' };
+  const items = keys.map(k => `<a href="#${k}" data-k="${k}" class="${k === VIEW ? 'on' : ''} ${k === 'pos' && r !== 'salesman' ? 'fab' : ''}"><span class="bi">${ic(icon[k] || N(k).i, 22)}</span><span class="bl">${label[k] || N(k).t}</span></a>`);
+  const more = !keys.includes(VIEW) && VIEW !== 'pos';
+  return `<nav class="bnav" id="bnav">${items.join('')}<a href="#" data-k="__more" class="${more ? 'on' : ''}"><span class="bi">${ic('more', 22)}</span><span class="bl">More</span></a></nav>`;
+}
+function openDrawer() { document.body.classList.add('drawer'); }
+function closeDrawer(fast) { document.body.classList.remove('drawer'); }
+function wireShell() {
+  if ($('#burger')) $('#burger').onclick = openDrawer;
+  if ($('#scrim')) $('#scrim').onclick = () => closeDrawer();
+  if ($('#dclose')) $('#dclose').onclick = () => closeDrawer();
+  if ($('#dlang')) $('#dlang').onclick = () => { setLang(LANG.cur === 'hi' ? 'en' : 'hi'); closeDrawer(); render(); };
+  if ($('#dtheme')) $('#dtheme').onclick = () => { const d = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = d; try { localStorage.setItem('mx_theme', d); } catch (e) { } closeDrawer(); render(); };
+  closeDrawer();
+}
+(function swipe() {
+  let x0 = null, y0 = 0, open = false;
+  document.addEventListener('touchstart', e => { if (!SES || innerWidth > 1024 || $('#modal')?.innerHTML) return; const t = e.touches[0]; open = document.body.classList.contains('drawer'); if (open || t.clientX < 24) { x0 = t.clientX; y0 = t.clientY; } else x0 = null; }, { passive: true });
+  document.addEventListener('touchend', e => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = Math.abs(t.clientY - y0); x0 = null; if (dy > 60) return; if (!open && dx > 60) openDrawer(); else if (open && dx < -60) closeDrawer(); }, { passive: true });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('drawer')) closeDrawer(); });
+})();
 function tick() {
   if (!SES || !SES.tenantId || API.mode !== 'demo') return;
   if (S.sim) API.simulateSale();
