@@ -104,9 +104,11 @@ const CloudAPI = (() => {
   }
 
   // after sign-in: find membership / admin flag and load data
+  let AUTH_EMAIL = '';
   async function afterAuth() {
     const c = client(); const { data: { user } } = await c.auth.getUser();
     if (!user) return false;
+    AUTH_EMAIL = user.email || '';
     const mem = ok(await c.from('members').select('*').eq('user_id', user.id).eq('active', true).maybeSingle());
     const admin = !!ok(await c.from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle());
     S = emptyState();
@@ -129,6 +131,7 @@ const CloudAPI = (() => {
 
   return {
     mode: 'cloud', label: 'Cloud mode',
+    get authEmail() { return AUTH_EMAIL; },
     async init() {
       S = emptyState();
       const { data } = await client().auth.getSession();
@@ -148,6 +151,14 @@ const CloudAPI = (() => {
       const { error } = await client().auth.signInWithPassword({ email, password });
       if (error) throw new Error(/invalid/i.test(error.message) ? 'Wrong e-mail or password' : error.message);
       return afterAuth();
+    },
+    async sendPasswordReset(email) {
+      const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
+      if (error) throw new Error(/rate|seconds/i.test(error.message) ? 'Please wait a minute before asking for another reset e-mail.' : error.message);
+    },
+    async changePassword(password) {
+      const { error } = await client().auth.updateUser({ password });
+      if (error) throw new Error(/different|same/i.test(error.message) ? 'Choose a password different from the old one.' : error.message);
     },
     async signUpOwner(email, password) {
       const { data, error } = await client().auth.signUp({ email, password });

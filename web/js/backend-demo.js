@@ -288,6 +288,8 @@ const DemoAPI = (() => {
     async exitWorkspace() { SES = { userId: 'u0', tenantId: null, shop: 'all', admin: true }; saveSes(); },
     subscribe() { },
     async findPhotos() { throw new Error('Photo search runs in cloud mode (Supabase edge function "product-photo").'); },
+    async sendPasswordReset() { throw new Error('Password reset works in cloud mode.'); },
+    async changePassword() { throw new Error('Demo accounts use PIN 1234; passwords are for cloud mode.'); },
     async aiScan(kind, file, cat) {
       // Inside Claude (artifact preview) the page can borrow Claude's vision; otherwise AI needs cloud mode.
       const sample = (window.claude && window.claude.use) ? await window.claude.use('sample').catch(() => null) : null;

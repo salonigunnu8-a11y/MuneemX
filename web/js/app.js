@@ -25,13 +25,20 @@ function homeView() { return role() === 'superadmin' ? 'platform' : role() === '
 function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role())); }
 function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
 
+// password-reset links land here with #access_token=…&type=recovery (or #error=… when expired)
+const AUTH_HASH = new URLSearchParams(location.hash.slice(1));
+const RECOVERY = AUTH_HASH.get('type') === 'recovery';
+const AUTH_ERR = AUTH_HASH.get('error_description');
 async function boot() {
   $('#app').innerHTML = `<div class="boot"><div class="mark">MX</div><span class="spin dk"></span></div>`;
   let signedIn = false;
   try { signedIn = await API.init(); } catch (e) { console.error(e); toast(errText(e), 'bad'); }
   API.subscribe(() => { if (VIEW === 'dashboard' && !$('#modal').innerHTML) render(); });
   window.addEventListener('hashchange', () => { if (SES && !SES.onboarding) { const h = location.hash.slice(1); if (h && h !== VIEW) go(h, true); } });
-  if (signedIn) afterSignIn(); else renderLogin();
+  if (RECOVERY || AUTH_ERR) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+  if (signedIn && RECOVERY) renderSetPassword();
+  else if (signedIn) afterSignIn();
+  else { if (AUTH_ERR) { LOGIN.tab = 'email'; LOGIN.err = /expired|invalid/i.test(AUTH_ERR) ? 'This reset link has expired or was already used. Ask for a new one below.' : AUTH_ERR; } renderLogin(); }
   setInterval(tick, 4000);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 }
@@ -41,6 +48,38 @@ function afterSignIn() {
   try { location.hash = VIEW; } catch (e) { }
   render();
 }
+function renderSetPassword() {
+  setBrand('#0f766e');
+  $('#app').innerHTML = `<div class="login">${heroHtml(null, 'Reset password')}<div class="form"><div class="tools">${toolsHtml()}</div><div class="box">
+   <h2 style="margin:0 0 4px">Set a new password</h2><div class="mute" style="margin-bottom:16px">For ${esc(API.authEmail || 'your account')}. Use at least 8 characters.</div>
+   <label class="f">New password</label><input id="np1" type="password" autocomplete="new-password">
+   <label class="f" style="margin-top:12px">Type it again</label><input id="np2" type="password" autocomplete="new-password">
+   <button class="btn p lg" style="width:100%;justify-content:center;margin-top:16px" id="npgo">${ic('lock')} Save new password</button>
+   <div id="lerr" class="flash bad" style="display:none"></div></div></div></div>`;
+  wireTools(renderSetPassword);
+  const go2 = async () => {
+    const a = $('#np1').value, b = $('#np2').value, err = m => { $('#lerr').style.display = 'block'; $('#lerr').textContent = t(m); };
+    if (a.length < 8) return err('Use at least 8 characters.'); if (a !== b) return err('The two passwords do not match.');
+    const ok = await run(async () => { await API.changePassword(a); return true; }, $('#npgo'));
+    if (ok) { toast(t('Password changed'), 'ok'); afterSignIn(); }
+  };
+  $('#npgo').onclick = go2; $$('.box input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') go2(); });
+}
+function changePasswordModal() {
+  modal(`<h2>${ic('lock', 18)} Change password</h2><p class="mute" style="margin-top:0">${esc(API.authEmail || '')}</p>
+   <label class="f">New password</label><input id="cp1" type="password" autocomplete="new-password">
+   <label class="f" style="margin-top:12px">Type it again</label><input id="cp2" type="password" autocomplete="new-password">
+   <div id="cperr" class="flash bad" style="display:none"></div>
+   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="cpx">Cancel</button><button class="btn p" id="cpok">Save</button></div>`);
+  $('#cpx').onclick = closeModal;
+  $('#cpok').onclick = async () => {
+    const a = $('#cp1').value, b = $('#cp2').value, err = m => { $('#cperr').style.display = 'block'; $('#cperr').textContent = t(m); };
+    if (a.length < 8) return err('Use at least 8 characters.'); if (a !== b) return err('The two passwords do not match.');
+    const ok = await run(async () => { await API.changePassword(a); return true; }, $('#cpok'));
+    if (ok) { closeModal(); toast(t('Password changed'), 'ok'); }
+  };
+}
+const canChangePw = () => API.mode === 'cloud' && !!API.authEmail && !/@staff\.muneemx\.app$/.test(API.authEmail);
 async function logout() { await run(() => API.signOut()); CART = null; renderLogin(); }
 
 /* ---------------- sign-in ---------------- */
@@ -95,13 +134,22 @@ async function renderCloudLogin() {
     <label class="f" style="margin-top:12px">Username</label><input id="cun" placeholder="e.g. ravi" autocapitalize="off">
     <label class="f" style="margin-top:12px">PIN</label><input id="cpin" type="password" inputmode="numeric" class="mono" style="font-size:18px;letter-spacing:.3em" placeholder="••••••">`
     : T === 'email' ? `<h2 style="margin:0 0 4px">Owner sign-in</h2><div class="mute" style="margin-bottom:16px">Owners and the MuneemX platform admin sign in with e-mail.</div>
-    <label class="f">E-mail</label><input id="cem" type="email" autocomplete="email"><label class="f" style="margin-top:12px">Password</label><input id="cpw" type="password" autocomplete="current-password">`
+    <label class="f">E-mail</label><input id="cem" type="email" autocomplete="email"><label class="f" style="margin-top:12px">Password</label><input id="cpw" type="password" autocomplete="current-password">
+    <div style="text-align:right;margin-top:8px"><a href="#" id="forgot" class="small b" style="color:var(--brand)">Forgot password?</a></div>`
     : `<h2 style="margin:0 0 4px">Create a business account</h2><div class="mute" style="margin-bottom:16px">Start your own MuneemX workspace. You'll set up your shop next.</div>
     <label class="f">E-mail</label><input id="sem" type="email" autocomplete="email"><label class="f" style="margin-top:12px">Password (min 6)</label><input id="spw" type="password" autocomplete="new-password">`}
    <button class="btn p lg" style="width:100%;justify-content:center;margin-top:16px" id="lgo">${ic('lock')} ${T === 'signup' ? 'Create account' : 'Sign in'}</button>
-   <div id="lerr" class="flash bad" style="display:none"></div>
+   <div id="lerr" class="flash bad" style="display:none"></div><div id="lok" class="flash ok" style="display:none"></div>
   </div></div></div>`;
   wireTools(renderCloudLogin);
+  if (LOGIN.err) { $('#lerr').style.display = 'block'; $('#lerr').textContent = t(LOGIN.err); LOGIN.err = null; }
+  if ($('#forgot')) $('#forgot').onclick = async e => {
+    e.preventDefault(); const em = $('#cem').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $('#lerr').style.display = 'block'; $('#lerr').textContent = t('Type your e-mail above, then tap Forgot password.'); return; }
+    $('#lerr').style.display = 'none';
+    const ok = await run(async () => { await API.sendPasswordReset(em); return true; });
+    if (ok) { $('#lok').style.display = 'block'; $('#lok').textContent = t('If this e-mail has a MuneemX account, a reset link is on its way. Open it on this device.'); }
+  };
   $$('[data-tab]').forEach(x => x.onclick = () => { LOGIN.tab = x.dataset.tab; renderCloudLogin(); });
   if ($('#cws')) $('#cws').onchange = async e => { const s = slugify(e.target.value); lsSet('mx_ws', s); LOGIN.brand = null; renderCloudLogin(); };
   const fail = e => { $('#lerr').style.display = 'block'; $('#lerr').textContent = errText(e); };
@@ -159,7 +207,7 @@ function render() {
    <div class="logo"><div class="mark">${esc(t ? t.logo : 'MX')}</div><div class="sp"><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div><button class="dclose" id="dclose" aria-label="Close menu">${ic('x', 20)}</button></div>
    <div class="duser"><span class="av">${ini(me().name)}</span><div class="sp"><div class="n">${esc(me().name)}</div><div class="t">${role()}${t && posShop() ? ' · ' + esc(shopById(posShop()).name) : ''}</div></div></div>
    <nav class="nav">${nav.map(n => `<a href="#${n.k}" data-k="${n.k}" class="${n.k === VIEW ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span></a>`).join('')}
-    <a data-k="__out" href="#">${ic('out')}<span>Sign out</span></a></nav>
+    ${canChangePw() ? `<a data-k="__pw" href="#">${ic('lock')}<span>Change password</span></a>` : ''}<a data-k="__out" href="#">${ic('out')}<span>Sign out</span></a></nav>
    <div class="dtools"><button id="dlang">${ic('globe', 16)}<span>${LANG.cur === 'hi' ? 'English' : 'हिन्दी'}</span></button><button id="dtheme">${ic(isDark() ? 'sun' : 'moon', 16)}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button></div>
    <div class="foot">Powered by MuneemX</div>
   </aside><main>
@@ -171,7 +219,7 @@ function render() {
    <div class="content" id="view"></div>
   </main>${bar}</div>`;
   wireShell();
-  $$('.nav a,.bnav a').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.k; if (k === '__more') { openDrawer(); return; } closeDrawer(true); k === '__out' ? logout() : go(k); });
+  $$('.nav a,.bnav a').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.k; if (k === '__more') { openDrawer(); return; } closeDrawer(true); k === '__out' ? logout() : k === '__pw' ? changePasswordModal() : go(k); });
   wireTools(render);
   if ($('#shopsel')) $('#shopsel').onchange = e => { SES.shop = e.target.value; saveSes(); CART = null; render(); };
   if ($('#simbtn')) $('#simbtn').onclick = () => { S.sim = !S.sim; API.save(); render(); toast(S.sim ? 'Live demo: sales will stream in from salesmen' : 'Live demo paused'); };
