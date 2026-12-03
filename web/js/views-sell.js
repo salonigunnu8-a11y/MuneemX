@@ -22,7 +22,8 @@ VIEWS.dashboard = function () {
   const feed = [...td].sort((a, b) => b.ts - a.ts).slice(0, 12);
   const packs = {}; td.forEach(s => s.items.forEach(i => { const p = prodById(i.pid); const k = p ? (p.category === 'Beer' ? 'Beer ' + p.pack : p.category === 'Wine' || p.category === 'RTD' ? p.category : p.pack) : '?'; packs[k] = (packs[k] || 0) + i.qty; }));
   const multi = ids.length > 1;
-  $('#view').innerHTML = `
+  const aial = has('ai') ? aiAlerts(ids) : [];
+  $('#view').innerHTML = `${aial.length ? `<div class="flash bad" style="margin:0 0 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${ic('alert', 16)} <span><b>${t('AI Manager')}:</b> ${aial.length} ${t(aial.length === 1 ? 'product is' : 'products are')} ${t('below 20% of demand')} — ${esc(aial.slice(0, 3).map(r => pname(r.p) + ' ' + r.p.pack).join(', '))}${aial.length > 3 ? '…' : ''}</span><span class="sp"></span><button class="btn sm" id="dbaim">${t('See purchase plan')} →</button></div>` : ''}
   <div class="grid g4">
    <div class="card kpi"><div class="l">Sales today</div><div class="v">${inr(rev)}</div><div class="s"><span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}%</span> vs same time yesterday</div></div>
    <div class="card kpi"><div class="l">Bills · Bottles</div><div class="v">${td.length} · ${u}</div><div class="s">Avg bill ${inr(td.length ? rev / td.length : 0)}</div></div>
@@ -51,6 +52,7 @@ VIEWS.dashboard = function () {
    <div class="card"><h3>Reorder alerts<span class="sp"></span><a class="small" style="cursor:pointer;color:var(--brand)" id="goinv">Inventory →</a></h3>${low.length ? `<div class="tbl" style="max-height:300px;border:0"><table>${low.slice(0, 14).map(l => `<tr><td><div class="b small">${esc(pname(l.p))}</div><div class="small mute">${ppack(l.p)}${multi ? ' · ' + esc(shopById(l.id).name) : ''}</div></td><td class="r"><span class="badge ${l.q <= 0 ? 'bad' : 'warn'}">${l.q <= 0 ? 'Out' : l.q + ' left'}</span></td></tr>`).join('')}</table></div>` : '<div class="empty">All stocked up</div>'}</div>
   </div>`;
   $('#goinv').onclick = () => go('inventory');
+  if ($('#dbaim')) $('#dbaim').onclick = () => go('aimanager');
   $('#goud').onclick = () => go('credit');
   if ($('#stockbar')) $('#stockbar').onclick = () => { go('inventory'); SUB = { tab: 'health' }; VIEWS.inventory(); };
   API.creditSummary().then(rows => { const p = rows.filter(r => r.due > 0.5); if ($('#udp')) { $('#udp').textContent = inr(sum(p, r => r.due)); $('#udn').textContent = p.length + ' ' + t('customers'); } }, () => { if ($('#udp')) $('#udp').textContent = '—'; });
@@ -84,9 +86,8 @@ VIEWS.pos = function () {
   <div class="grid">
    <div class="card">
     <h3>${ic('scan', 18)} Scan product<span class="sp"></span>${P.requireScan ? `<span class="badge ok">${ic('lock', 12)} Scan-lock on</span>` : '<span class="badge warn">Scan-lock off</span>'}</h3>
-    <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button>${has('ai') ? `<button class="btn" id="aib">${ic('spark')} AI scan</button>` : ''}</div>
+    <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button></div>
     <div id="flash"></div>
-    <div class="small mute" style="margin-top:8px">USB / Bluetooth scanners work anywhere on this screen. <b>Camera</b> scans live with the phone or webcam. A new bottle barcode is linked to its product once, then it bills every time.</div>
    </div>
    <div class="card"><h3>Quick scan<span class="sp"></span><span class="small mute">${inStock.length} ${t('in stock at this shop')}${inStock.length > popular.length ? ' · ' + t('top') + ' ' + popular.length : ''}</span></h3>
     ${popular.length ? `<div class="bars">${popular.map(p => { const code = (linkedCodes(p.id).find(c => ((S.bcUnits || {})[c] || 1) === 1)) || p.barcode, man = isManualCode(code); return `<button class="bc" data-bc="${esc(code)}"><div class="nm">${p.img ? `<img src="${esc(p.img)}" class="bcimg" alt="">` : ''}<span>${esc(p.brand)} · ${p.pack}</span></div>${man ? code128Svg(code, 34) : barSvg(code)}<div class="cd"><span>${esc(code)}</span><span class="stk ${stockOf(shopId, p.id) <= 6 ? 'low' : ''}">${stockOf(shopId, p.id)}</span></div></button>`; }).join('')}${API.mode === 'demo' ? `<button class="bc" data-bc="8901234567890"><div class="nm" style="color:var(--bad)">Unknown product</div>${barSvg('8901234567890')}<div class="cd">8901234567890</div></button>` : ''}</div>`
@@ -97,9 +98,11 @@ VIEWS.pos = function () {
   </div>
   <div class="card cartcard">
    <h3>Current bill<span class="sp"></span><span class="small mute">${esc(shopById(shopId).name)} · ${esc(String(me().name).split(' ')[0])}</span></h3>
+   <div class="billclock" id="billclock">${clockText()}</div>
    <div id="cart"></div>
    <div class="small mute" style="margin-top:12px;display:flex;justify-content:space-between"><span>My bills today: <b>${mine.length}</b></span><span>My sales: <b>${inr(sum(mine, s => s.total))}</b></span></div>
   </div></div>`;
+  startBillClock();
   const si = $('#scanin'); si.focus();
   si.onkeydown = e => { if (e.key === 'Enter' || e.key === 'NumpadEnter' || (e.key === 'Tab' && si.value.trim())) { e.preventDefault(); posScan(si.value); si.value = ''; } };
   autoSubmitBox(si, posScan);
@@ -107,15 +110,7 @@ VIEWS.pos = function () {
   $('#camlive').onclick = () => openCamera(code => posScan(code));
   $$('[data-bc]').forEach(b => b.onclick = () => { posScan(b.dataset.bc); si.focus(); });
   if ($('#goinw')) $('#goinw').onclick = () => { go('inventory'); SUB = { tab: 'inward' }; VIEWS.inventory(); };
-  $('#camb').onclick = () => fileInput(async f => { flash('Reading barcode from photo…', 'info'); const code = await decodeBarcode(f); if (code) posScan(code); else flash('No barcode found in the photo. Try a sharper, closer shot — or use AI scan.', 'bad'); });
-  if ($('#aib')) $('#aib').onclick = () => fileInput(async f => {
-    flash('<span class="spin dk"></span> AI is reading the label…', 'info');
-    try {
-      const r = await aiIdentify(f); const p = r.match_id && prodById(r.match_id);
-      if (p && visibleProducts().includes(p) && (r.confidence || 0) >= .55) { addToCart(p, 'ai'); flash(`AI matched <b>${esc(pname(p))} ${ppack(p)}</b> (${Math.round((r.confidence || 0) * 100)}% sure). ${esc(r.note || '')}`, 'ok'); }
-      else { beep(false); flash(`Sale locked — AI saw “${esc((r.brand || '?') + ' ' + (r.variant || ''))} ${r.size_ml ? r.size_ml + 'ml' : ''}” but it is not in your database${r.confidence ? ` (${Math.round(r.confidence * 100)}% sure)` : ''}. Enroll it in Inventory › Catalog.`, 'bad'); }
-    } catch (e) { flash(esc(errText(e)), 'bad'); }
-  });
+  $('#camb').onclick = () => fileInput(async f => { flash('Reading barcode from photo…', 'info'); const code = await decodeBarcode(f); if (code) posScan(code); else flash('No barcode found in the photo. Try a sharper, closer shot, or type the code.', 'bad'); });
   $('#msearch').oninput = e => {
     const q = e.target.value.toLowerCase().trim(); if (q.length < 2) { $('#mres').innerHTML = ''; return; }
     const words = q.split(/\s+/); const res = visibleProducts().filter(p => words.every(w => (pname(p) + ' ' + p.pack + ' ' + p.category + ' ' + p.sizeMl).toLowerCase().includes(w))).slice(0, 8);
@@ -149,10 +144,25 @@ function addToCart(p, m, n = 1) {
   const l = CART.lines.find(l => l.pid === p.id && l.m === m); if (l) l.qty += n; else CART.lines.unshift({ pid: p.id, qty: n, price: p.mrp, cost: p.cost, m });
   beep(true); if (m === 'scan') flash(`✓ ${esc(pname(p))} · ${ppack(p)}${n > 1 ? ' × ' + n + ' (' + t('carton') + ')' : ''} · ${inr(p.mrp * n)}`, 'ok'); renderCart();
 }
+// live date & time on the bill
+const clockText = () => new Date().toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+let BILLCLOCK = null;
+function startBillClock() {
+  clearInterval(BILLCLOCK); let lastMin = new Date().getMinutes();
+  BILLCLOCK = setInterval(() => {
+    const el = $('#billclock'); if (!el) { clearInterval(BILLCLOCK); return; }
+    el.textContent = clockText();
+    // price rules switch on / off by time: refresh the bill when the minute changes
+    const m = new Date().getMinutes(); if (m !== lastMin) { lastMin = m; if (CART && CART.lines.length && has('ai') && priceRules().some(r => r.kind !== 'always') && !document.activeElement.matches('input')) renderCart(); }
+  }, 1000);
+}
 function cartCalc() {
   const gross = sum(CART.lines, l => l.qty * l.price);
-  const dv = has('discount') ? Math.max(0, +CART.discVal || 0) : 0;
-  const disc = CART.discType === '%' ? Math.round(gross * Math.min(dv, 100) / 100) : Math.round(dv);
+  // AI Manager price rules (offers / time pricing) — always at or below MRP
+  const offer = sum(CART.lines, l => { const p = prodById(l.pid); return p ? Math.max(0, l.price - sellPrice(p).price) * l.qty : 0; });
+  const dv = has('discount') ? Math.max(0, +CART.discVal || 0) : 0, base = gross - offer;
+  const manual = CART.discType === '%' ? Math.round(base * Math.min(dv, 100) / 100) : Math.round(dv);
+  const disc = offer + manual;
   const net = gross - disc, discOk = disc === 0 || disc < gross;
   const tender = +CART.tender || 0, splitCash = Math.min(+CART.split || 0, net);
   const phone = normPhone(CART.custPhone), name = (CART.custName || '').trim();
@@ -162,7 +172,7 @@ function cartCalc() {
   else if (CART.mode === 'Cash' && CART.tender && tender < net) why = 'Cash received is less than the total';
   else if ((CART.mode === 'UPI' || CART.mode === 'Split') && !CART.upiOk) why = 'Tick “Payment received on phone”';
   else if (CART.mode === 'Credit' && (!name || phone.length !== 10)) why = 'Udhar needs the customer name and a 10-digit mobile number';
-  return { gross, disc, net, tender, splitCash, phone, name, ready: !why, why };
+  return { gross, disc, offer, manual, net, tender, splitCash, phone, name, ready: !why, why };
 }
 function renderCart() {
   const c = $('#cart'); if (!c) return; const P = pol();
@@ -171,13 +181,13 @@ function renderCart() {
   mc.classList.toggle('show', qty > 0); mc.innerHTML = `${ic('receipt', 18)}<span>${qty} ${t(qty === 1 ? 'item' : 'items')}</span><span class="sp"></span><b>${inr(K.net)}</b><span class="go">${t('View bill')} →</span>`;
   const mb = { scan: '<span class="badge ok">Scanned</span>', ai: '<span class="badge br">AI</span>', ovr: '<span class="badge warn">Override</span>', man: '<span class="badge">Manual</span>' };
   const credit = CART.mode === 'Credit', showCust = CART.showCust || credit;
-  c.innerHTML = `${CART.lines.length ? CART.lines.map((l, i) => { const p = prodById(l.pid); return `<div class="cartline"><div class="row" style="min-width:0;gap:8px">${pimg(p, 34)}<div style="min-width:0"><div class="b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pname(p))}</div><div class="small mute">${ppack(p)} · MRP ${inr(l.price)} ${mb[l.m]}</div></div></div><div class="qty"><button data-q="${i}" data-d="-1">−</button><span>${l.qty}</span><button data-q="${i}" data-d="1">+</button></div><div class="b" style="min-width:64px;text-align:right">${inr(l.qty * l.price)}</div></div>`; }).join('') : `<div class="empty">${ic('scan', 28)}<div>Scan a bottle to start the bill</div></div>`}
+  c.innerHTML = `${CART.lines.length ? CART.lines.map((l, i) => { const p = prodById(l.pid), sp = sellPrice(p); return `<div class="cartline"><div class="row" style="min-width:0;gap:8px">${pimg(p, 34)}<div style="min-width:0"><div class="b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pname(p))}</div><div class="small mute">${ppack(p)} · ${sp.price < l.price ? `<s>MRP ${inr(l.price)}</s> <b class="up">${inr(sp.price)}</b> <span class="badge ok">${esc(sp.tags[0] || t('Offer'))}</span>` : `MRP ${inr(l.price)}`} ${mb[l.m]}</div></div></div><div class="qty"><button data-q="${i}" data-d="-1">−</button><span>${l.qty}</span><button data-q="${i}" data-d="1">+</button></div><div class="b" style="min-width:64px;text-align:right">${inr(l.qty * sp.price)}</div></div>`; }).join('') : `<div class="empty">${ic('scan', 28)}<div>Scan a bottle to start the bill</div></div>`}
   <div class="row" style="margin:14px 0 2px"><span class="mute">${qty} item${qty === 1 ? '' : 's'}</span><span class="sp"></span><span class="mute small" id="cgross" style="text-decoration:line-through;${K.disc ? '' : 'display:none'}">${inr(K.gross)}</span><span class="total" id="cnet">${inr(K.net)}</span></div>
-  ${P.mrpLock ? `<div class="small mute" style="margin-bottom:10px">${ic('lock', 12)} Prices locked at MRP</div>` : ''}
+  ${P.mrpLock ? `<div class="small mute" style="margin-bottom:10px">${ic('lock', 12)} ${K.offer ? t('Offers applied · never above MRP') : 'Prices locked at MRP'}</div>` : ''}
   <div class="opt" ${has('discount') ? '' : 'style="display:none"'}><div class="row"><span class="b small">Discount</span><span class="small mute">(optional)</span><span class="sp"></span>
     <div class="seg sm">${['%', '₹'].map(x => `<button class="${CART.discType === x ? 'on' : ''}" data-dt="${x}">${x}</button>`).join('')}</div>
     <input id="discv" type="number" inputmode="decimal" min="0" value="${esc(CART.discVal)}" placeholder="0" style="width:90px;text-align:right"></div>
-    <div class="small" id="cdisc" style="margin-top:4px;${K.disc ? '' : 'display:none'}"><span class="${K.disc < K.gross ? 'up' : 'down'}">− ${inr(K.disc)}</span> <span class="mute"><span>off</span> ${inr(K.gross)}</span></div></div>
+    <div class="small" id="cdisc" style="margin-top:4px;${K.disc ? '' : 'display:none'}"><span class="${K.disc < K.gross ? 'up' : 'down'}">− ${inr(K.disc)}</span> <span class="mute"><span>off</span> ${inr(K.gross)}${K.offer ? ` (${t('offers')} ${inr(K.offer)})` : ''}</span></div></div>
   <div class="opt">${showCust ? `<div class="row"><span class="b small">Customer</span><span class="small mute">${credit ? '' : '(optional)'}</span>${credit ? '<span class="badge warn">Required for Udhar</span>' : ''}<span class="sp"></span>${credit ? '' : '<button class="btn sm" id="custx">Hide</button>'}</div>
     <div class="row" style="margin-top:6px"><input id="cname" placeholder="Customer name" value="${esc(CART.custName)}" autocomplete="off"><input id="cphone" placeholder="Mobile number" inputmode="tel" value="${esc(CART.custPhone)}" autocomplete="off" maxlength="14" style="max-width:150px"></div>${(() => { const c = (S.customers || []).find(x => x.phone && x.phone === normPhone(CART.custPhone)); return c && c.flag === 'defaulter' ? `<div class="flash bad" style="margin:8px 0 0">${ic('alert', 14)} ${t('Marked as defaulter — check old udhar before giving more credit.')}</div>` : ''; })()}`
     : `<button class="btn sm" id="custadd">${ic('plus')} Add customer name &amp; mobile</button>`}</div>
@@ -193,7 +203,7 @@ function renderCart() {
   const refresh = () => {
     const k = cartCalc(); $('#cnet').textContent = inr(k.net);
     $('#cgross').style.display = k.disc ? '' : 'none'; $('#cgross').textContent = inr(k.gross);
-    const cd = $('#cdisc'); cd.style.display = k.disc ? '' : 'none'; cd.innerHTML = `<span class="${k.disc < k.gross ? 'up' : 'down'}">− ${inr(k.disc)}</span> <span class="mute">${t('off')} ${inr(k.gross)}</span>`;
+    const cd = $('#cdisc'); cd.style.display = k.disc ? '' : 'none'; cd.innerHTML = `<span class="${k.disc < k.gross ? 'up' : 'down'}">− ${inr(k.disc)}</span> <span class="mute">${t('off')} ${inr(k.gross)}${k.offer ? ` (${t('offers')} ${inr(k.offer)})` : ''}</span>`;
     if ($('#chg')) $('#chg').textContent = k.tender >= k.net && k.tender ? inr(k.tender - k.net) : '—';
     $('#pay').disabled = !k.ready; $('#paytxt').textContent = t(CART.mode === 'Credit' ? 'Lock as Udhar' : 'Confirm & lock bill') + ' · ' + inr(k.net);
     $('#paywhy').textContent = CART.lines.length && !k.ready ? t(k.why) : '';

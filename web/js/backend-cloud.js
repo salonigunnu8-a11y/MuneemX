@@ -362,6 +362,13 @@ const CloudAPI = (() => {
       if (data && data.error) throw new Error(data.error);
       return aiSpent(data);
     },
+    async aiReport(shopId, day) { const r = ok(await client().from('ai_reports').select('data').eq('shop_id', shopId).eq('day', day).maybeSingle()); return r ? r.data : null; },
+    async runAiManager(shopId, lang, data) {
+      const { data: d, error } = await client().functions.invoke('ai-manager', { body: { shop_id: shopId, lang, data } });
+      if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
+      if (d && d.error) throw new Error(d.error);
+      return aiSpent(d);
+    },
     async scanInvoice(body) {
       const { data, error } = await client().functions.invoke('invoice-scan', { body });
       if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }

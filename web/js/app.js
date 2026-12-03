@@ -16,6 +16,7 @@ const NAV = [
   { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'], feat: 'udhar' },
   { k: 'customers', t: 'Customers', i: 'star', roles: ['owner', 'manager'], feat: 'customers' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
+  { k: 'aimanager', t: 'AI Manager', i: 'spark', roles: ['owner', 'manager'], feat: 'ai' },
   { k: 'expenses', t: 'Expenses', i: 'wallet', roles: ['owner', 'manager'] },
   { k: 'staff', t: 'Staff & Salary', i: 'users', roles: ['owner', 'manager'] },
   { k: 'reports', t: 'Reports', i: 'chart', roles: ['owner', 'manager'] },
@@ -207,7 +208,7 @@ function render() {
   <div class="shell ${bar ? 'hasbar' : ''}"><div class="scrim" id="scrim"></div><aside class="side" id="side">
    <div class="logo"><div class="mark">${esc(t ? t.logo : 'MX')}</div><div class="sp"><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div><button class="dclose" id="dclose" aria-label="Close menu">${ic('x', 20)}</button></div>
    <div class="duser"><span class="av">${ini(me().name)}</span><div class="sp"><div class="n">${esc(me().name)}</div><div class="t">${role()}${t && posShop() ? ' · ' + esc(shopById(posShop()).name) : ''}</div></div></div>
-   <nav class="nav">${nav.map(n => `<a href="#${n.k}" data-k="${n.k}" class="${n.k === VIEW ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span></a>`).join('')}
+   <nav class="nav">${nav.map(n => `<a href="#${n.k}" data-k="${n.k}" class="${n.k === VIEW ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span>${n.k === 'aimanager' && aiAlertCount() ? `<b class="nbadge">${aiAlertCount()}</b>` : ''}</a>`).join('')}
     ${canChangePw() ? `<a data-k="__pw" href="#">${ic('lock')}<span>Change password</span></a>` : ''}<a data-k="__out" href="#">${ic('out')}<span>Sign out</span></a></nav>
    <div class="dtools"><button id="dlang">${ic('globe', 16)}<span>${LANG.cur === 'hi' ? 'English' : 'हिन्दी'}</span></button><button id="dtheme">${ic(isDark() ? 'sun' : 'moon', 16)}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button></div>
    <div class="foot">Powered by MuneemX</div>
@@ -226,6 +227,7 @@ function render() {
   if ($('#simbtn')) $('#simbtn').onclick = () => { S.sim = !S.sim; API.save(); render(); toast(S.sim ? 'Live demo: sales will stream in from salesmen' : 'Live demo paused'); };
   if ($('#impx')) $('#impx').onclick = async () => { await run(() => API.exitWorkspace()); go('platform'); };
   try { (VIEWS[VIEW] || VIEWS.dashboard)(); } catch (e) { console.error(e); $('#view').innerHTML = `<div class="card flash bad">Something went wrong on this screen: ${esc(errText(e))}</div>`; }
+  if (t && role() !== 'superadmin') setTimeout(() => { try { aiAlertToast(); } catch (e) { } }, 1200);
   LASTSALES = S.sales.length;
 }
 

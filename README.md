@@ -193,3 +193,11 @@ Sign in as the platform admin → **Clients**.
 - Monthly credits per plan: Ultra 150, Max 400, plus 50 per extra branch (edit in Admin → Plans). A custom number can be set per client in *Plan & billing*.
 - Monthly credits reset on the 1st (India time). Top-up packs (100 / 250 / 500 credits for ₹1,199 / ₹2,899 / ₹5,799 + GST) are added by the platform admin in *Plan & billing → AI credits*; they never expire and are used after the monthly credits.
 - Enforced on the server: the AI edge functions call `ai_take` (service role) before Claude and `ai_refund` if the AI call fails. Owners see usage in Settings → AI credits.
+
+## AI Manager (Ultra / Max — owner & manager)
+- **Daily report per shop:** yesterday's sales vs the 7-day average, stock alerts, purchase plan, offers live now.
+- **Stock alert:** any product that sells but has less than 20% of the stock needed for the "keep stock for" days (Settings) is flagged — red badge on the menu, banner on the Dashboard, a pop-up once a day, and a WhatsApp alert button.
+- **Purchase plan:** what to buy in full cartons from the daily sales rate; WhatsApp / copy / "Receive this order" (fills Stock inward).
+- **AI advice (2 credits, saved once a day per shop):** headline, trend, to-do list, carton suggestions and festival / event offers that can be created with one tap. Made automatically on the first visit each day (can be switched off).
+- **Pricing & offers:** rules for an everyday price, time of day (e.g. after 8 PM, crossing midnight works) and festival / event dates, for all products, categories or chosen products. Rules add up and the bill applies them automatically as an "offer" discount. The price never goes above MRP (selling above the printed MRP is illegal in India) — a "raise" rule only removes a discount.
+- Scan & Sell: the AI label scan was removed from billing; the bill shows a live date & time clock.

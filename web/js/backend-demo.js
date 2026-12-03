@@ -410,6 +410,24 @@ const DemoAPI = (() => {
     async adminAiTopups(tid) { return (DB._aiTop || []).filter(x => x.tenantId === tid).slice().reverse(); },
     async adminAddAiTopup(tid, f) { if (!(+f.credits > 0)) throw new Error('Enter the number of credits'); DB._aiTop.push({ id: uid('at'), tenantId: tid, credits: +f.credits, amount: +f.amount || 0, paidOn: f.paidOn || todayIN(), mode: f.mode || 'UPI', ref: f.ref || '', note: f.note || '' }); log('AI top-up added', `${f.credits} credits`); save(); return aiBal(tid); },
     async adminDeleteAiTopup(id) { DB._aiTop = DB._aiTop.filter(x => x.id !== id); save(); },
+    async aiReport(shopId, day) { return ((DB._aiRep || {})[shopId + day]) || null; },
+    // demo: a sample report built from this shop's real numbers (live shops get Claude's advice)
+    async runAiManager(shopId, lang, data) {
+      const left = aiTake('ai-manager', 2); await new Promise(r => setTimeout(r, 700));
+      const low = data.products.filter(p => p.per_day > 0 && p.days_left != null && p.days_left < data.cover_days).sort((a, b) => a.days_left - b.days_left);
+      const rev = data.daily_sales.map(d => d.revenue), last7 = sum(rev.slice(-7), x => x), prev7 = sum(rev.slice(0, 7), x => x), ch = prev7 ? Math.round((last7 - prev7) / prev7 * 100) : 0;
+      const slow = data.dead.slice(0, 3);
+      const rep = { headline: `${low.length} products need ordering · sales ${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch)}% this week`,
+        summary: `Demo advice built from this shop's numbers. Sales in the last 7 days were ₹${last7.toLocaleString('en-IN')} against ₹${prev7.toLocaleString('en-IN')} the week before. ${low.length ? `${low[0].name} ${low[0].pack} has about ${low[0].days_left} day(s) of stock left — order it first.` : 'Stock covers the next week.'} In your live shop, Claude writes this advice from your real data.`,
+        actions: [...low.slice(0, 3).map(p => ({ priority: p.days_left <= 1 ? 'high' : 'medium', text: `Order ${Math.max(1, Math.ceil((p.per_day * data.cover_days - p.stock) / Math.max(1, p.case)))} carton(s) of ${p.name} ${p.pack} — sells ${p.per_day}/day, ${p.stock} left.` })),
+          ...(slow.length ? [{ priority: 'low', text: `Clear dead stock with a small offer: ${slow.map(x => x.name).join(', ')}.` }] : [])],
+        buy: low.slice(0, 10).map(p => ({ product_id: p.id, cartons: Math.max(1, Math.ceil((p.per_day * data.cover_days - p.stock) / Math.max(1, p.case))), reason: `${p.per_day}/day, ${p.days_left} days left` })),
+        offers: [{ name: 'New Year weekend offer', start: data.today.date.slice(0, 4) + '-12-30', end: data.today.date.slice(0, 4) + '-12-31', scope: 'category', categories: ['Beer'], product_ids: [], unit: '%', value: 5, reason: 'Beer demand peaks on New Year\'s Eve — check the date.' },
+          ...(slow.length ? [{ name: 'Clearance offer', start: data.today.date, end: addDays(data.today.date, 7), scope: 'products', categories: [], product_ids: slow.map(x => x.id), unit: '%', value: 8, reason: 'No sale recently — free up cash.' }] : [])],
+        warnings: low.filter(p => p.stock === 0).slice(0, 2).map(p => `${p.name} ${p.pack} is out of stock but sells ${p.per_day}/day.`), generated_at: new Date().toISOString(), lang };
+      DB._aiRep = DB._aiRep || {}; DB._aiRep[shopId + data.today.date] = rep; save();
+      return { report: rep, credits_left: left };
+    },
     async scanInvoice(body) {
       const left = aiTake('invoice-scan', Math.min(3 + Math.max(((body && body.pages) || []).length - 2, 0), 10));
       await new Promise(r => setTimeout(r, 900));

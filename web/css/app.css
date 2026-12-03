@@ -300,3 +300,7 @@ a.btn{text-decoration:none}
 input.need{border-color:var(--bad)!important;background:color-mix(in srgb,var(--bad) 6%,var(--card))}
 .vnew input,.vnew select{padding:6px 8px;font-size:13px}
 .meter{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}.meter i{display:block;height:100%;border-radius:99px}
+.billclock{font-variant-numeric:tabular-nums;font-weight:600;font-size:13px;color:var(--mute);margin:-6px 0 8px;display:flex;align-items:center;gap:6px}
+.billclock::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--ok,#16a34a);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok,#16a34a) 20%,transparent)}
+.nav a .nbadge{margin-left:auto;background:var(--bad);color:#fff;font-size:11px;min-width:20px;height:20px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+ul.todo{margin:0;padding:0;list-style:none}ul.todo li{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line)}ul.todo li:last-child{border:0}ul.todo .badge{flex:none;text-transform:capitalize}
