@@ -137,8 +137,27 @@ const DemoAPI = (() => {
             : { tenantId: t.id, plan: 'pro', monthlyPrice: 4999, branches: Math.max(0, n - 1), branchPrice: 999, cycle: 'monthly', discountPct: 0, discountFlat: 0, gstPct: 18, start: addDays(t0, -9), end: addDays(t0, 5), graceDays: 7, status: 'trial', maxLogins: null, extraFeatures: [], notes: '' }; });
         const s1 = DB.subs[DB.tenants[0].id], q = subQuote(s1); DB._subPays.push({ id: uid('sp'), tenantId: s1.tenantId, amount: Math.round(q.total), paidOn: s1.start, mode: 'Bank transfer', ref: 'NEFT 4471', months: 12, from: s1.start, to: s1.end, note: 'Annual' });
         save(); }
+      DB._aiUse = DB._aiUse || []; DB._aiTop = DB._aiTop || [];
+      Object.defineProperty(DB, 'ai', { configurable: true, enumerable: false, get: () => SES && SES.tenantId ? aiBal(SES.tenantId) : null });
       Object.defineProperty(DB, 'sub', { configurable: true, enumerable: false, get: () => SES && DB.subs[SES.tenantId] || null });
       Object.defineProperty(DB, 'subPays', { configurable: true, enumerable: false, get: () => (DB._subPays || []).filter(x => SES && (x.tenantId === SES.tenantId || role() === 'superadmin')), set: v => { DB._subPays = v; } });
+  }
+  // AI credits — same rules as the database (migration 015)
+  function aiBal(tid) {
+    const m = todayIN().slice(0, 7), monthly = aiMonthlyOf(DB.subs && DB.subs[tid]);
+    const used = sum((DB._aiUse || []).filter(x => x.tenantId === tid && x.month === m), x => x.credits - x.fromTop);
+    const top = sum((DB._aiTop || []).filter(x => x.tenantId === tid), x => x.credits) - sum((DB._aiUse || []).filter(x => x.tenantId === tid), x => x.fromTop);
+    const ml = Math.max(monthly - used, 0), tl = Math.max(top, 0);
+    return { monthly, used, month_left: ml, topup_left: tl, left: ml + tl, month: m };
+  }
+  function aiTake(kind, credits) {
+    const tid = SES.tenantId, sub = DB.subs[tid];
+    if (sub && ['expired', 'cancelled'].includes(subState(sub))) throw new Error('Your MuneemX plan has expired — renew it to use AI.');
+    if (!has('ai')) throw new Error('AI features are in the Ultra and Max plans — ask MuneemX to upgrade.');
+    const b = aiBal(tid);
+    if (b.left < credits) throw new Error(`AI credits used up for this month (${b.used} of ${b.monthly} used). Ask MuneemX for a top-up pack — it adds credits instantly.`);
+    DB._aiUse.push({ id: uid('ai'), tenantId: tid, kind, credits, fromTop: Math.max(credits - b.month_left, 0), month: b.month, ts: Date.now() }); save();
+    return b.left - credits;
   }
   function ensureExtras() {
     if (!DB._suppliers) {
@@ -363,11 +382,11 @@ const DemoAPI = (() => {
     },
     async setCustomerFlag(id, flag, note) { const c = DB.customers.find(x => x.id === id); c.flag = flag; if (note != null) c.note = note; log(flag ? 'Customer marked defaulter' : 'Defaulter flag removed', `${c.name} ${c.phone}`); save(); },
     async adminPlans() { return DB.plans; },
-    async adminSavePlan(code, f) { Object.assign(DB.plans.find(p => p.code === code), { price: +f.price, branchPrice: +f.branchPrice, maxLogins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, aiLimit: +f.aiLimit || 0, features: f.features }); log('Plan updated', code); save(); },
+    async adminSavePlan(code, f) { Object.assign(DB.plans.find(p => p.code === code), { price: +f.price, branchPrice: +f.branchPrice, maxLogins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, aiLimit: +f.aiLimit || 0, aiPerBranch: +f.aiPerBranch || 0, features: f.features }); log('Plan updated', code); save(); },
     async adminSubs() { return DB.subs; },
     async adminSetSub(tid, x) {
       if (x.end < x.start) throw new Error('End date is before the start date');
-      DB.subs[tid] = { ...x, tenantId: tid, monthlyPrice: +x.monthlyPrice, branches: +x.branches || 0, branchPrice: +x.branchPrice, discountPct: +x.discountPct || 0, discountFlat: +x.discountFlat || 0, gstPct: +x.gstPct || 0, graceDays: +x.graceDays || 0, maxLogins: x.maxLogins === '' || x.maxLogins == null ? null : +x.maxLogins };
+      DB.subs[tid] = { ...x, tenantId: tid, monthlyPrice: +x.monthlyPrice, branches: +x.branches || 0, branchPrice: +x.branchPrice, discountPct: +x.discountPct || 0, discountFlat: +x.discountFlat || 0, gstPct: +x.gstPct || 0, graceDays: +x.graceDays || 0, maxLogins: x.maxLogins === '' || x.maxLogins == null ? null : +x.maxLogins, aiLimit: x.aiLimit === '' || x.aiLimit == null ? null : +x.aiLimit };
       const t = DB.tenants.find(z => z.id === tid); t.plan = planByCode(x.plan).name; t.status = x.status === 'cancelled' ? 'suspended' : 'active'; log('Subscription updated', t.name); save();
     },
     async adminPayments(tid) { return (DB._subPays || []).filter(x => x.tenantId === tid).sort((a, b) => b.paidOn.localeCompare(a.paidOn)); },
@@ -386,11 +405,17 @@ const DemoAPI = (() => {
     async sendPasswordReset() { throw new Error('Password reset works in cloud mode.'); },
     async changePassword() { throw new Error('Demo accounts use PIN 1234; passwords are for cloud mode.'); },
     // demo: pretend to read an invoice using products from this workspace
-    async scanInvoice() {
+    async aiStatus() { return DB.ai; },
+    async adminAiOverview() { const o = {}; DB.tenants.forEach(t => o[t.id] = aiBal(t.id)); return o; },
+    async adminAiTopups(tid) { return (DB._aiTop || []).filter(x => x.tenantId === tid).slice().reverse(); },
+    async adminAddAiTopup(tid, f) { if (!(+f.credits > 0)) throw new Error('Enter the number of credits'); DB._aiTop.push({ id: uid('at'), tenantId: tid, credits: +f.credits, amount: +f.amount || 0, paidOn: f.paidOn || todayIN(), mode: f.mode || 'UPI', ref: f.ref || '', note: f.note || '' }); log('AI top-up added', `${f.credits} credits`); save(); return aiBal(tid); },
+    async adminDeleteAiTopup(id) { DB._aiTop = DB._aiTop.filter(x => x.id !== id); save(); },
+    async scanInvoice(body) {
+      const left = aiTake('invoice-scan', Math.min(3 + Math.max(((body && body.pages) || []).length - 2, 0), 10));
       await new Promise(r => setTimeout(r, 900));
       const ps = visibleProducts().filter(p => !OTHER_CATS.includes(p.category)).slice(0, 40), pick = n => ps[(n * 7) % ps.length];
       const a = pick(1), b = pick(2), c = pick(3);
-      return { supplier: 'Malwa Distributors', invoice_no: 'MD-' + (5600 + Math.floor(Math.random() * 90)), invoice_date: todayIN(), total: 0, note: 'Demo: sample lines — in your live shop AI reads the real invoice.',
+      return { credits_left: left, supplier: 'Malwa Distributors', invoice_no: 'MD-' + (5600 + Math.floor(Math.random() * 90)), invoice_date: todayIN(), total: 0, note: 'Demo: sample lines — in your live shop AI reads the real invoice.',
         lines: [
           { text: `${pname(a)} ${a.sizeMl}ml — 5 cs`, match_id: a.id, brand: a.brand, name: a.name, category: a.category, pack: a.pack, size_ml: a.sizeMl, cases: 5, per_case: caseSize(a), bottles: 5 * caseSize(a), rate: a.cost, mrp: a.mrp, amount: 5 * caseSize(a) * a.cost, confidence: .96 },
           { text: `${pname(b)} ${b.sizeMl}ml — 2 cs`, match_id: b.id, brand: b.brand, name: b.name, category: b.category, pack: b.pack, size_ml: b.sizeMl, cases: 2, per_case: caseSize(b), bottles: 2 * caseSize(b), rate: Math.round(b.cost * 1.03), mrp: b.mrp, amount: 2 * caseSize(b) * Math.round(b.cost * 1.03), confidence: .91 },
@@ -400,6 +425,7 @@ const DemoAPI = (() => {
     },
     async aiScan(kind, file, cat) {
       // Inside Claude (artifact preview) the page can borrow Claude's vision; otherwise AI needs cloud mode.
+      aiTake(kind === 'enroll' ? 'label-enroll' : 'label-scan', 1);
       const sample = (window.claude && window.claude.use) ? await window.claude.use('sample').catch(() => null) : null;
       if (!sample) throw new Error('AI scan runs in cloud mode (Supabase edge function "ai-scan"). Connect Supabase to enable it.');
       const lim = await sample.limits().catch(() => ({})); if (!lim.images) throw new Error('Image AI is not available in this view.');

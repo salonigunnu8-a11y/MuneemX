@@ -96,9 +96,31 @@ async function commons(q: string, brand: string) {
   } catch { return []; }
 }
 
+// ---- AI credits (see migration 015): taken before Claude is called, given back if the call fails ----
+async function takeCredits(req: Request, kind: string, credits: number): Promise<{ id?: string; left?: number; error?: string; status: number }> {
+  const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY"), svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !anon || !svc) return { error: "Server is not configured", status: 500 };
+  const auth = req.headers.get("authorization") ?? "";
+  let uid = "";
+  try { const u = await fetch(`${url}/auth/v1/user`, { headers: { authorization: auth, apikey: anon } }); if (u.ok) uid = (await u.json())?.id ?? ""; } catch { /* below */ }
+  if (!uid) return { error: "Please sign in again.", status: 401 };
+  const r = await fetch(`${url}/rest/v1/rpc/ai_take`, {
+    method: "POST", headers: { apikey: svc, authorization: `Bearer ${svc}`, "content-type": "application/json" },
+    body: JSON.stringify({ p_user: uid, p_kind: kind, p_credits: credits }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { error: j?.message ?? "Could not check AI credits", status: 402 };
+  return { id: j.id, left: j.left, status: 200 };
+}
+async function refundCredits(id?: string) {
+  const url = Deno.env.get("SUPABASE_URL"), svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!id || !url || !svc) return;
+  try { await fetch(`${url}/rest/v1/rpc/ai_refund`, { method: "POST", headers: { apikey: svc, authorization: `Bearer ${svc}`, "content-type": "application/json" }, body: JSON.stringify({ p_id: id }) }); } catch (e) { console.error("refund", e); }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  const key = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
+  let key = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
   if (req.method === "GET") return json({ ai: !!key });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   if (!(await signedIn(req))) return json({ error: "Please sign in again." }, 401);
@@ -111,6 +133,11 @@ Deno.serve(async (req) => {
   const label = [brand, name, b.pack && !["Piece", "Packet"].includes(b.pack) ? b.pack : "", size].filter(Boolean).join(" ");
   const barcode = String(b.barcode ?? "").replace(/\D/g, "");
 
+  let cr: { id?: string; left?: number; error?: string } = {}, creditNote = "", aiUsed = false;
+  if (key) {
+    cr = await takeCredits(req, "photo-finder", 3);
+    if (cr.error) { creditNote = cr.error; key = ""; }
+  }
   let urls: string[] = [];
   const pages = new Set<string>();
   if (key) {
@@ -124,6 +151,7 @@ Deno.serve(async (req) => {
       const j = jsonOf(textOf(out));
       (j?.pages ?? []).forEach((u: string) => typeof u === "string" && pages.add(u));
       urls.push(...(j?.images ?? []).filter((u: unknown) => typeof u === "string"));
+      aiUsed = true;
     } catch (e) { console.error("search", e); }
   }
   // read the pages and collect their product images
@@ -135,7 +163,7 @@ Deno.serve(async (req) => {
   urls = [...new Set(urls)].slice(0, 14);
 
   const imgs = (await Promise.all(urls.map(download))).filter(Boolean) as { data: string; type: string; source: string }[];
-  if (!imgs.length) return json({ mode: key ? "ai" : "basic", candidates: [], note: "No photo found online for this product." });
+  if (!imgs.length) { if (!aiUsed) await refundCredits(cr.id); return json({ mode: key ? "ai" : "basic", candidates: [], credits_left: aiUsed ? cr.left : undefined, note: creditNote || "No photo found online for this product." }); }
 
   let picked = imgs.slice(0, 6);
   if (key) {
@@ -147,7 +175,10 @@ Deno.serve(async (req) => {
       const out = await claude(key, { model: MODEL, max_tokens: 200, messages: [{ role: "user", content }] });
       const good: number[] = (jsonOf(textOf(out))?.good ?? []).filter((n: unknown) => Number.isInteger(n));
       picked = good.map((n) => set[n - 1]).filter(Boolean);
+      aiUsed = true;
     } catch (e) { console.error("check", e); picked = imgs.slice(0, 6); }
+    if (!aiUsed) await refundCredits(cr.id);
   }
-  return json({ mode: key ? "ai" : "basic", candidates: picked.slice(0, 4), note: picked.length ? "" : "Photos were found online but none clearly matched this product." });
+  return json({ mode: key ? "ai" : "basic", candidates: picked.slice(0, 4), credits_left: key && aiUsed ? cr.left : undefined,
+    note: creditNote ? creditNote + " Showing basic search results." : picked.length ? "" : "Photos were found online but none clearly matched this product." });
 });

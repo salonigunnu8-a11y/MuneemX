@@ -299,3 +299,4 @@ a.btn{text-decoration:none}
 
 input.need{border-color:var(--bad)!important;background:color-mix(in srgb,var(--bad) 6%,var(--card))}
 .vnew input,.vnew select{padding:6px 8px;font-size:13px}
+.meter{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}.meter i{display:block;height:100%;border-radius:99px}

@@ -25,6 +25,28 @@ Reply with only JSON: {"brand":string,"name":string (variant, e.g. "Deluxe Whisk
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
+// ---- AI credits (see migration 015): taken before Claude is called, given back if the call fails ----
+async function takeCredits(req: Request, kind: string, credits: number): Promise<{ id?: string; left?: number; error?: string; status: number }> {
+  const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY"), svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !anon || !svc) return { error: "Server is not configured", status: 500 };
+  const auth = req.headers.get("authorization") ?? "";
+  let uid = "";
+  try { const u = await fetch(`${url}/auth/v1/user`, { headers: { authorization: auth, apikey: anon } }); if (u.ok) uid = (await u.json())?.id ?? ""; } catch { /* below */ }
+  if (!uid) return { error: "Please sign in again.", status: 401 };
+  const r = await fetch(`${url}/rest/v1/rpc/ai_take`, {
+    method: "POST", headers: { apikey: svc, authorization: `Bearer ${svc}`, "content-type": "application/json" },
+    body: JSON.stringify({ p_user: uid, p_kind: kind, p_credits: credits }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { error: j?.message ?? "Could not check AI credits", status: 402 };
+  return { id: j.id, left: j.left, status: 200 };
+}
+async function refundCredits(id?: string) {
+  const url = Deno.env.get("SUPABASE_URL"), svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!id || !url || !svc) return;
+  try { await fetch(`${url}/rest/v1/rpc/ai_refund`, { method: "POST", headers: { apikey: svc, authorization: `Bearer ${svc}`, "content-type": "application/json" }, body: JSON.stringify({ p_id: id }) }); } catch (e) { console.error("refund", e); }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -36,6 +58,9 @@ Deno.serve(async (req) => {
   const task = body.task === "enroll" ? "enroll" : "identify";
   if (!body.image || body.image.length > 4_000_000) return json({ error: "Image missing or too large" }, 400);
 
+  const cr = await takeCredits(req, task === "enroll" ? "label-enroll" : "label-scan", 1);
+  if (cr.error) return json({ error: cr.error }, cr.status);
+  const fail = async (error: string, status: number) => { await refundCredits(cr.id); return json({ error }, status); };
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -51,10 +76,10 @@ Deno.serve(async (req) => {
       }],
     }),
   });
-  const out = await r.json();
-  if (!r.ok) return json({ error: out?.error?.message ?? "AI request failed" }, 502);
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) return fail(out?.error?.message ?? "AI request failed", 502);
   const text: string = (out.content ?? []).find((c: { type: string }) => c.type === "text")?.text ?? "";
   const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return json({ error: "AI could not read the label" }, 422);
-  try { return json(JSON.parse(m[0])); } catch { return json({ error: "AI reply was not valid JSON" }, 422); }
+  if (!m) return fail("AI could not read the label", 422);
+  try { return json({ ...JSON.parse(m[0]), credits_left: cr.left }); } catch { return fail("AI reply was not valid JSON", 422); }
 });

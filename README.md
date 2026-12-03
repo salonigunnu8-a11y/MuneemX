@@ -187,3 +187,9 @@ Sign in as the platform admin → **Clients**.
 - Review screen: fix the product, bottles or cost per line; unmatched lines become **new products** (brand + MRP required; desi gets a D-code, water/soda/snacks an X-code, liquor an EAN if the invoice has none).
 - One tap: new products go into the catalog, cost prices of matched products are updated (optional), stock is received, and the purchase is added to the supplier ledger (new supplier created if needed).
 - Needs the same `ANTHROPIC_API_KEY` secret. Demo mode shows sample lines.
+
+## AI credits & top-up packs
+- Every AI action uses credits (1 credit ≈ ₹3.5 of AI cost): label scan / add product from photo = 1, invoice scan = 3 (+1 per page after the 2nd), AI photo finder = 3.
+- Monthly credits per plan: Ultra 150, Max 400, plus 50 per extra branch (edit in Admin → Plans). A custom number can be set per client in *Plan & billing*.
+- Monthly credits reset on the 1st (India time). Top-up packs (100 / 250 / 500 credits for ₹1,199 / ₹2,899 / ₹5,799 + GST) are added by the platform admin in *Plan & billing → AI credits*; they never expire and are used after the monthly credits.
+- Enforced on the server: the AI edge functions call `ai_take` (service role) before Claude and `ai_refund` if the AI call fails. Owners see usage in Settings → AI credits.

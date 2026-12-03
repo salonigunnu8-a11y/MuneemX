@@ -52,16 +52,16 @@ const CloudAPI = (() => {
   async function refreshStock() { S.stock = await fetchStock(SES.tenantId); }
   async function refreshShops() { S.shops = ok(await client().from('shops').select('*').eq('tenant_id', SES.tenantId).order('created_at')).map(mShop); }
 
-  const mPlan = r => ({ code: r.code, name: r.name, price: +r.price, branchPrice: +r.branch_price, maxLogins: r.max_logins, aiLimit: r.ai_limit, features: r.features || [], sort: r.sort, active: r.active });
-  const mSub = r => r && ({ tenantId: r.tenant_id, plan: r.plan_code, monthlyPrice: +r.monthly_price, branches: r.branches, branchPrice: +r.branch_price, cycle: r.cycle, discountPct: +r.discount_pct, discountFlat: +r.discount_flat, gstPct: +r.gst_pct, start: r.start_date, end: r.end_date, graceDays: r.grace_days, status: r.status, maxLogins: r.max_logins, extraFeatures: r.extra_features || [], notes: r.notes || '', updatedAt: r.updated_at });
+  const mPlan = r => ({ code: r.code, name: r.name, price: +r.price, branchPrice: +r.branch_price, maxLogins: r.max_logins, aiLimit: r.ai_limit, aiPerBranch: r.ai_per_branch || 0, features: r.features || [], sort: r.sort, active: r.active });
+  const mSub = r => r && ({ tenantId: r.tenant_id, plan: r.plan_code, monthlyPrice: +r.monthly_price, branches: r.branches, branchPrice: +r.branch_price, cycle: r.cycle, discountPct: +r.discount_pct, discountFlat: +r.discount_flat, gstPct: +r.gst_pct, start: r.start_date, end: r.end_date, graceDays: r.grace_days, status: r.status, maxLogins: r.max_logins, aiLimit: r.ai_limit, extraFeatures: r.extra_features || [], notes: r.notes || '', updatedAt: r.updated_at });
   const mSubPay = r => ({ id: r.id, tenantId: r.tenant_id, amount: +r.amount, paidOn: r.paid_on, mode: r.mode, ref: r.ref, months: r.months, from: r.period_from, to: r.period_to, note: r.note });
-  const subToRow = x => ({ plan_code: x.plan, monthly_price: +x.monthlyPrice, branches: +x.branches || 0, branch_price: +x.branchPrice, cycle: x.cycle, discount_pct: +x.discountPct || 0, discount_flat: +x.discountFlat || 0, gst_pct: +x.gstPct || 0, start_date: x.start, end_date: x.end, grace_days: +x.graceDays || 0, status: x.status, max_logins: x.maxLogins === '' || x.maxLogins == null ? '' : String(+x.maxLogins), extra_features: x.extraFeatures || [], notes: x.notes || '' });
+  const subToRow = x => ({ plan_code: x.plan, monthly_price: +x.monthlyPrice, branches: +x.branches || 0, branch_price: +x.branchPrice, cycle: x.cycle, discount_pct: +x.discountPct || 0, discount_flat: +x.discountFlat || 0, gst_pct: +x.gstPct || 0, start_date: x.start, end_date: x.end, grace_days: +x.graceDays || 0, status: x.status, max_logins: x.maxLogins === '' || x.maxLogins == null ? '' : String(+x.maxLogins), extra_features: x.extraFeatures || [], notes: x.notes || '', ai_limit: x.aiLimit === '' || x.aiLimit == null ? '' : String(+x.aiLimit) });
   const mSupplier = r => ({ id: r.id, name: r.name, phone: r.phone, gstin: r.gstin, address: r.address, opening: +r.opening_balance, active: r.active });
   const mPurchase = r => ({ id: r.id, shopId: r.shop_id, supplierId: r.supplier_id, invoiceNo: r.invoice_no, date: r.invoice_date, amount: +r.amount, bottles: r.bottles, ref: r.ref, note: r.note, ts: ms(r.created_at) });
   const mSupPay = r => ({ id: r.id, supplierId: r.supplier_id, shopId: r.shop_id, amount: +r.amount, mode: r.mode, ref: r.ref, date: r.paid_on, ts: ms(r.ts), note: r.note });
   async function loadWorkspace(tid) {
     const c = client(), from = sod(Date.now()) - LOAD_DAYS * DAY, fromIso = new Date(from).toISOString(), m0 = new Date(Math.min(from, monthStart())).toISOString();
-    const [tn, shops, members, products, stock, sales, moves, expenses, att, adv, pay, closes, aud, bcs, custs, cpay, ovr, sub, plans, spays, sups, purs, sps] = await Promise.all([
+    const [tn, shops, members, products, stock, sales, moves, expenses, att, adv, pay, closes, aud, bcs, custs, cpay, ovr, sub, plans, spays, sups, purs, sps, aist] = await Promise.all([
       c.from('tenants').select('*').eq('id', tid).single().then(ok),
       c.from('shops').select('*').eq('tenant_id', tid).order('created_at').then(ok),
       c.from('members').select('*').eq('tenant_id', tid).order('joined_at').then(ok),
@@ -84,7 +84,8 @@ const CloudAPI = (() => {
       c.from('subscription_payments').select('*').eq('tenant_id', tid).order('paid_on', { ascending: false }).then(ok).catch(() => []),
       c.from('suppliers').select('*').eq('tenant_id', tid).order('name').then(ok).catch(() => []),
       all(() => c.from('purchases').select('*').eq('tenant_id', tid).order('invoice_date')).catch(() => []),
-      all(() => c.from('supplier_payments').select('*').eq('tenant_id', tid).order('ts')).catch(() => [])]);
+      all(() => c.from('supplier_payments').select('*').eq('tenant_id', tid).order('ts')).catch(() => []),
+      c.rpc('ai_status').then(ok).catch(() => null)]);
     const keepMe = S && S.me;
     S = emptyState(); S.me = keepMe; S.loadedFrom = from;
     S.tenants = [mTenant(tn)]; S.shops = shops.map(mShop); S.users = members.map(mMember); S.products = products.map(mProduct);
@@ -97,7 +98,7 @@ const CloudAPI = (() => {
     S.audit = aud.map(a => ({ ts: ms(a.ts), by: a.member_id, t: a.tenant_id, a: a.action, d: a.detail }));
     S.barcodes = {}; S.bcUnits = {}; bcs.forEach(b => { S.barcodes[b.barcode] = b.product_id; S.bcUnits[b.barcode] = b.units || 1; });
     S.customers = custs; S.creditPayments = cpay.map(mCPay);
-    S.sub = mSub(sub) || null; S.plans = plans.map(mPlan); S.subPays = spays.map(mSubPay);
+    S.sub = mSub(sub) || null; S.plans = plans.map(mPlan); S.subPays = spays.map(mSubPay); S.ai = aist || null;
     S.suppliers = sups.map(mSupplier); S.purchases = purs.map(mPurchase); S.supplierPayments = sps.map(mSupPay);
     if (S.me && S.me.tenantId === tid) S.me = S.users.find(u => u.id === S.me.id) || S.me;
     startRealtime(tid);
@@ -341,7 +342,12 @@ const CloudAPI = (() => {
       const c = (S.customers || []).find(x => x.id === id); if (c) c.flag = flag;
     },
     async adminPlans() { const r = ok(await client().from('plan_catalog').select('*').order('sort')).map(mPlan); S.plans = r; return r; },
-    async adminSavePlan(code, f) { ok(await client().from('plan_catalog').update({ price: +f.price, branch_price: +f.branchPrice, max_logins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, ai_limit: +f.aiLimit || 0, features: f.features }).eq('code', code)); },
+    async adminSavePlan(code, f) { ok(await client().from('plan_catalog').update({ price: +f.price, branch_price: +f.branchPrice, max_logins: f.maxLogins === '' || f.maxLogins == null ? null : +f.maxLogins, ai_limit: +f.aiLimit || 0, ai_per_branch: +f.aiPerBranch || 0, features: f.features }).eq('code', code)); },
+    async aiStatus() { return ok(await client().rpc('ai_status')); },
+    async adminAiOverview() { return ok(await client().rpc('admin_ai_overview')) || {}; },
+    async adminAiTopups(tid) { return ok(await client().from('ai_topups').select('*').eq('tenant_id', tid).order('created_at', { ascending: false })).map(r => ({ id: r.id, credits: r.credits, amount: +r.amount, paidOn: r.paid_on, mode: r.mode, ref: r.ref, note: r.note })); },
+    async adminAddAiTopup(tid, f) { return ok(await client().rpc('admin_add_ai_topup', { p_tenant: tid, p_credits: +f.credits, p_amount: +f.amount || 0, p_paid_on: f.paidOn || todayIN(), p_mode: f.mode || 'UPI', p_ref: f.ref || '', p_note: f.note || '' })); },
+    async adminDeleteAiTopup(id) { ok(await client().rpc('admin_delete_ai_topup', { p_id: id })); },
     async adminSubs() { const m = {}; ok(await client().from('subscriptions').select('*')).forEach(r => m[r.tenant_id] = mSub(r)); return m; },
     async adminSetSub(tid, x) { ok(await client().rpc('admin_set_subscription', { p_tenant: tid, p: subToRow(x) })); },
     async adminPayments(tid) { return ok(await client().from('subscription_payments').select('*').eq('tenant_id', tid).order('paid_on', { ascending: false }).order('created_at', { ascending: false })).map(mSubPay); },
@@ -354,20 +360,20 @@ const CloudAPI = (() => {
       const { data, error } = await client().functions.invoke('product-photo', { body: { brand: f.brand, name: f.name, pack: f.pack, sizeMl: f.sizeMl, category: f.category, barcode: f.barcode } });
       if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
       if (data && data.error) throw new Error(data.error);
-      return data;
+      return aiSpent(data);
     },
     async scanInvoice(body) {
       const { data, error } = await client().functions.invoke('invoice-scan', { body });
       if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
       if (data && data.error) throw new Error(data.error);
-      return data;
+      return aiSpent(data);
     },
     async aiScan(kind, file, cat) {
       const img = await shrink(file);
       const { data, error } = await client().functions.invoke('ai-scan', { body: { task: kind, image: await blobToB64(img), mediaType: 'image/jpeg', catalog: cat } });
-      if (error) throw new Error('AI scan failed: ' + (error.message || error));
+      if (error) { let m = error.message || String(error); try { const j = await error.context.json(); m = j.error || m; } catch (e) { m = 'AI scan failed: ' + m; } throw new Error(m); }
       if (data && data.error) throw new Error(data.error);
-      return data;
+      return aiSpent(data);
     }
   };
 })();

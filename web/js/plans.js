@@ -28,10 +28,10 @@ const CYCLES = [['monthly', 1, 'Monthly', 0], ['quarterly', 3, 'Quarterly', 5], 
 const cycleOf = c => CYCLES.find(x => x[0] === c) || CYCLES[0];
 
 const DEFAULT_PLANS = [
-  { code: 'starter', name: 'Starter', price: 3999, branchPrice: 999, maxLogins: 3, aiLimit: 0, features: [], sort: 1 },
-  { code: 'pro', name: 'Pro', price: 4999, branchPrice: 999, maxLogins: 8, aiLimit: 0, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'purchases', 'customers'], sort: 2 },
-  { code: 'ultra', name: 'Ultra', price: 6999, branchPrice: 999, maxLogins: 20, aiLimit: 300, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'transfers', 'moves_report', 'ai', 'branding', 'purchases', 'customers'], sort: 3 },
-  { code: 'max', name: 'Max', price: 9999, branchPrice: 999, maxLogins: null, aiLimit: 1000, features: FEATURES.map(f => f[0]), sort: 4 }];
+  { code: 'starter', name: 'Starter', price: 3999, branchPrice: 999, maxLogins: 3, aiLimit: 0, aiPerBranch: 0, features: [], sort: 1 },
+  { code: 'pro', name: 'Pro', price: 4999, branchPrice: 999, maxLogins: 8, aiLimit: 0, aiPerBranch: 0, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'purchases', 'customers'], sort: 2 },
+  { code: 'ultra', name: 'Ultra', price: 6999, branchPrice: 999, maxLogins: 20, aiLimit: 150, aiPerBranch: 50, features: ['udhar', 'discount', 'salary', 'count', 'reports_range', 'pl', 'transfers', 'moves_report', 'ai', 'branding', 'purchases', 'customers'], sort: 3 },
+  { code: 'max', name: 'Max', price: 9999, branchPrice: 999, maxLogins: null, aiLimit: 400, aiPerBranch: 50, features: FEATURES.map(f => f[0]), sort: 4 }];
 
 const plansList = () => (S.plans && S.plans.length ? S.plans : DEFAULT_PLANS).slice().sort((a, b) => a.sort - b.sort);
 const planByCode = c => plansList().find(p => p.code === c) || plansList()[0];
@@ -90,6 +90,27 @@ function subBanner() {
 }
 
 // owner's Settings card: current plan, limits, payments
+// ---------- AI credits ----------
+// 1 credit ≈ ₹3.5 of AI cost. Monthly allowance resets on the 1st (India time); top-up credits never expire.
+const AI_COST = [['Label scan at billing / add product from photo', 1], ['Purchase invoice scan (up to 2 pages, +1 per extra page)', 3], ['AI photo finder', 3]];
+const AI_PACKS = [[100, 1199], [250, 2899], [500, 5799]];
+const aiMonthlyOf = s => { if (!s) return 0; const p = planByCode(s.plan); return s.aiLimit != null && s.aiLimit !== '' ? +s.aiLimit : (+p.aiLimit || 0) + (+s.branches || 0) * (+p.aiPerBranch || 0); };
+// after an AI call the server returns how many credits are left
+const aiSpent = d => { if (d && d.credits_left != null && S.ai) { S.ai.left = d.credits_left; S.ai.used = Math.max(0, S.ai.monthly - Math.max(0, d.credits_left - S.ai.topup_left)); } return d; };
+const aiLeftNote = () => S.ai ? `${S.ai.left} AI credits left` : '';
+function aiCreditsCard() {
+  const a = S.ai; if (!a || (!a.monthly && !a.topup_left && !has('ai'))) return '';
+  const pct = a.monthly ? Math.min(100, Math.round(a.used / a.monthly * 100)) : 100, low = a.left < Math.max(10, a.monthly * .15);
+  const next = addMonths((a.month || todayIN().slice(0, 7)) + '-01', 1);
+  return `<div class="card"><h3>${ic('spark', 16)} AI credits<span class="sp"></span>${low ? `<span class="badge bad">Running low</span>` : `<span class="badge ok">${a.left} left</span>`}</h3>
+   <div class="grid g3"><div><div class="small mute">This month</div><div class="b" style="font-size:20px">${a.used} <span class="small mute" style="font-weight:500">of ${a.monthly} used</span></div></div>
+    <div><div class="small mute">Top-up credits</div><div class="b" style="font-size:20px">${a.topup_left}</div><div class="small mute">never expire, used after the monthly credits</div></div>
+    <div><div class="small mute">Monthly credits reset</div><div class="b" style="font-size:20px">${fmtDate(next)}</div></div></div>
+   <div class="meter" style="margin-top:10px"><i style="width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= 70 ? 'var(--warn)' : 'var(--brand)'}"></i></div>
+   <table style="margin-top:10px"><tr><th>AI feature</th><th class="r">Credits</th></tr>${AI_COST.map(([l, c]) => `<tr><td class="small">${l}</td><td class="r b">${c}</td></tr>`).join('')}</table>
+   <div class="small mute" style="margin-top:8px">Need more? Top-up packs: ${AI_PACKS.map(([c, p]) => `${c} credits ${inr(p)}`).join(' · ')} + GST — ask MuneemX, credits are added instantly. If an AI scan fails, its credits are given back.</div></div>`;
+}
+
 function subscriptionCard() {
   const s = S.sub; if (!s) return '';
   const p = planByCode(s.plan), st = subState(s), q = subQuote(s), lim = subLoginLimit(s);
