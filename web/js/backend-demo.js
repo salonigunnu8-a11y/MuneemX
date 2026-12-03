@@ -199,8 +199,8 @@ const DemoAPI = (() => {
     lines = lines.filter(l => l.qty > 0);
     const sale = { tenantId: sh.tenantId, shopId, userId, ts: Date.now(), items: lines.map(l => { const p = prodById(l.pid); return { pid: l.pid, qty: l.qty, price: p.mrp, cost: p.cost, m: l.m }; }), mode: pay.mode, upiRef: pay.upiRef || '', status: 'locked' };
     sale.gross = sum(sale.items, i => i.price * i.qty); sale.discount = Math.round(pay.discount || 0); sale.total = sale.gross - sale.discount; sale.cost = sum(sale.items, i => i.cost * i.qty);
-    sale.credit = pay.mode === 'Credit' ? sale.total : 0;
-    sale.cash = pay.mode === 'Cash' ? sale.total : pay.mode === 'Split' ? Math.min(pay.cash, sale.total) : 0; sale.upi = sale.total - sale.cash - sale.credit;
+    sale.credit = pay.mode === 'Credit' ? sale.total : 0; sale.card = pay.mode === 'Card' ? sale.total : 0; sale.sp = pay.sp && pay.sp !== userId ? pay.sp : null;
+    sale.cash = pay.mode === 'Cash' ? sale.total : pay.mode === 'Split' ? Math.min(pay.cash, sale.total) : 0; sale.upi = sale.total - sale.cash - sale.credit - sale.card;
     sale.customerId = (pay.custName || pay.custPhone) ? demoCustomer(pay.custName, pay.custPhone) : null;
     sh.seq++; sale.no = sh.code + '-' + String(sh.seq).padStart(5, '0'); sale.id = sale.no; sale.prev = sh.lastHash; sale.hash = hashSale(sale); sh.lastHash = sale.hash;
     sale.items.forEach(i => DB.stock[shopId][i.pid] = (DB.stock[shopId][i.pid] || 0) - i.qty);

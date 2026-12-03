@@ -181,6 +181,8 @@ function wireTools(rerender) {
 
 // ---- customers, udhar & WhatsApp ----
 const modeLabel = m => m === 'Credit' ? t('Udhar') : t(m);
+// who gets credit for a bill: the chosen salesperson, else whoever billed it
+const sellerOf = s => (s && s.sp) || (s && s.userId);
 function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.length === 12 && d.startsWith('91')) d = d.slice(2); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); return d; }
 const waLink = (phone, text) => `https://wa.me/91${normPhone(phone)}?text=${encodeURIComponent(text)}`;
 function reminderText(c, shop) {

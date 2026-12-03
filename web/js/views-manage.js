@@ -349,7 +349,7 @@ function payCalc(u) {
   const mk = monthKey(), d = new Date(Date.now() - BIZ), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
   const days = Object.entries(S.attendance[u.id] || {}).filter(([k]) => k.startsWith(mk));
   const P = days.filter(x => x[1] === 'P').length, H = days.filter(x => x[1] === 'H').length, A = days.filter(x => x[1] === 'A').length;
-  const m0 = monthStart(); const sales = sum(S.sales.filter(s => s.userId === u.id && s.status !== 'void' && s.ts >= m0), s => s.total);
+  const m0 = monthStart(); const sales = sum(S.sales.filter(s => sellerOf(s) === u.id && s.status !== 'void' && s.ts >= m0), s => s.total);
   const earned = Math.round(u.salary / dim * (P + H * .5)), com = Math.round(sales * (u.commission || 0) / 100);
   const adv = sum(S.advances.filter(a => a.userId === u.id && a.ts >= m0), a => a.amount);
   return { P, H, A, sales, earned, com, adv, net: earned + com - adv, paid: S.payroll.find(p => p.userId === u.id && p.month === mk), dim };
@@ -420,17 +420,17 @@ REP.close = function () {
   SUB.date = SUB.date || dk(Date.now()); const sh = SUB.shop || scope()[0]; const d0 = d0of(SUB.date);
   if (S.loadedFrom && d0 < S.loadedFrom) { $('#rep').innerHTML = '<div class="card empty"><span class="spin dk"></span> Loading…</div>'; API.ensureRange(d0).then(() => REP.close(), e => toast(errText(e), 'bad')); return; }
   const all = S.sales.filter(s => s.shopId === sh && s.ts >= d0 && s.ts < d0 + DAY), live = all.filter(s => s.status !== 'void');
-  const cash = sum(live, s => s.cash), upi = sum(live, s => s.upi), cex = sum(S.expenses.filter(e => e.shopId === sh && e.ts >= d0 && e.ts < d0 + DAY && e.mode === 'Cash'), e => e.amount);
+  const cash = sum(live, s => s.cash), upi = sum(live, s => s.upi), card = sum(live, s => s.card || 0), cex = sum(S.expenses.filter(e => e.shopId === sh && e.ts >= d0 && e.ts < d0 + DAY && e.mode === 'Cash'), e => e.amount);
   const credit = sum(live, s => s.credit || 0), cpay = (S.creditPayments || []).filter(p => p.shopId === sh && p.ts >= d0 && p.ts < d0 + DAY);
   const ccash = sum(cpay.filter(p => p.mode === 'Cash'), p => p.amount), cupi = sum(cpay.filter(p => p.mode === 'UPI'), p => p.amount);
   const spc = sum((S.supplierPayments || []).filter(p => p.shopId === sh && p.mode === 'Cash' && p.ts >= d0 && p.ts < d0 + DAY), p => p.amount);
   const expected = cash + ccash - cex - spc; const closed = S.closings.find(c => c.shopId === sh && c.date === SUB.date);
   const counted = SUB.counted ?? (closed ? closed.counted : ''); const v = counted === '' ? null : +counted - expected;
-  const byU = {}; live.forEach(s => { byU[s.userId] = byU[s.userId] || { c: 0, u: 0, n: 0 }; byU[s.userId].c += s.cash; byU[s.userId].u += s.upi; byU[s.userId].n++; });
+  const byU = {}; live.forEach(s => { byU[s.userId] = byU[s.userId] || { c: 0, u: 0, k: 0, n: 0 }; byU[s.userId].c += s.cash; byU[s.userId].u += s.upi; byU[s.userId].k += s.card || 0; byU[s.userId].n++; });
   $('#rep').innerHTML = `<div class="grid g12"><div class="card"><h3>Close the day</h3><div class="grid">
    <div class="row">${role() === 'owner' ? `<select id="csh2" style="width:auto">${tShops().map(s => `<option value="${s.id}" ${s.id === sh ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}<input type="date" id="cd" value="${SUB.date}" style="width:auto"></div>
-   <div class="sw"><span>Gross sales (${live.length} bills)</span><b>${inr(cash + upi + credit)}</b></div>
-   <div class="sw"><span>UPI received</span><b>${inr(upi)}</b></div>
+   <div class="sw"><span>Gross sales (${live.length} bills)</span><b>${inr(cash + upi + card + credit)}</b></div>
+   <div class="sw"><span>UPI received</span><b>${inr(upi)}</b></div>${card ? `<div class="sw"><span>${t('Card payments (check card machine settlement)')}</span><b>${inr(card)}</b></div>` : ''}
    ${credit ? `<div class="sw"><span>Udhar given (not in drawer)</span><b style="color:var(--warn)">${inr(credit)}</b></div>` : ''}
    <div class="sw"><span>Cash sales</span><b>${inr(cash)}</b></div>
    ${ccash || cupi ? `<div class="sw"><span>Udhar collected in cash</span><b>+ ${inr(ccash)}</b></div>${cupi ? `<div class="sw"><span>Udhar collected by UPI</span><b>${inr(cupi)}</b></div>` : ''}` : ''}
@@ -440,13 +440,13 @@ REP.close = function () {
    ${v != null ? `<div class="flash ${v === 0 ? 'ok' : Math.abs(v) <= 100 ? 'info' : 'bad'}">${v === 0 ? 'Cash tallies exactly.' : v > 0 ? `Excess cash ${inr(v)}` : `Short by ${inr(-v)}`}</div>` : ''}
    ${closed ? `<div class="flash ok">${ic('lock', 14)} Day closed by ${esc(userById(closed.by)?.name || '')} at ${dtm(closed.ts)}</div>` : `<button class="btn p" id="cclose" ${counted === '' ? 'disabled' : ''}>${ic('lock')} Close day & lock</button>`}
    <button class="btn" id="ccopy">${ic('copy')} Copy closing summary</button></div></div>
-   <div class="card"><h3>Collection by salesman</h3><table><tr><th>Salesman</th><th class="r">Bills</th><th class="r">Cash to hand over</th><th class="r">UPI</th></tr>${Object.entries(byU).map(([u, x]) => `<tr><td class="b small">${esc(userById(u)?.name)}</td><td class="r">${x.n}</td><td class="r b">${inr(x.c)}</td><td class="r">${inr(x.u)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No bills</td></tr>'}</table>
+   <div class="card"><h3>Collection by salesman</h3><table><tr><th>Salesman</th><th class="r">Bills</th><th class="r">Cash to hand over</th><th class="r">UPI</th>${card ? '<th class="r">Card</th>' : ''}</tr>${Object.entries(byU).map(([u, x]) => `<tr><td class="b small">${esc(userById(u)?.name)}</td><td class="r">${x.n}</td><td class="r b">${inr(x.c)}</td><td class="r">${inr(x.u)}</td>${card ? `<td class="r">${inr(x.k)}</td>` : ''}</tr>`).join('') || '<tr><td colspan="5" class="empty">No bills</td></tr>'}</table>
    <h3 style="margin-top:18px">Exceptions</h3><table><tr><th>Bill</th><th>Issue</th><th class="r">Amount</th></tr>${all.filter(s => s.status === 'void' || s.items.some(i => i.m === 'ovr') || s.discount > 0).map(s => `<tr><td class="mono small">${s.no}</td><td class="small">${s.status === 'void' ? '<span class="badge bad">Void</span> ' + esc(s.voidReason) : s.items.some(i => i.m === 'ovr') ? '<span class="badge warn">Manual override</span>' : `<span class="badge warn">${t('Discount')}</span> − ${inr(s.discount)}`}</td><td class="r">${inr(s.total)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No exceptions 🎉</td></tr>'}</table></div></div>`;
   if ($('#csh2')) $('#csh2').onchange = e => { SUB = { tab: 'close', shop: e.target.value, date: SUB.date }; REP.close(); };
   $('#cd').onchange = e => { SUB = { tab: 'close', shop: sh, date: e.target.value }; REP.close(); };
   $('#ccount').onchange = e => { SUB.counted = e.target.value; SUB.shop = sh; REP.close(); };
   if ($('#cclose')) $('#cclose').onclick = async () => { const ok = await run(async () => { await API.closeDay(sh, SUB.date, expected, +counted); return true; }, $('#cclose')); if (ok) { toast('Day closed', 'ok'); REP.close(); } };
-  $('#ccopy').onclick = () => copyText(`${tenant().name} — ${shopById(sh).name}\nDay close ${SUB.date}\nBills: ${live.length}\nGross: ${inr(cash + upi + credit)}\nUPI: ${inr(upi)}\nCash: ${inr(cash)}\nUdhar given: ${inr(credit)}\nUdhar collected: ${inr(ccash + cupi)}\nCash expenses: ${inr(cex)}\nExpected drawer: ${inr(expected)}${v != null ? `\nCounted: ${inr(counted)}\nVariance: ${inr(v)}` : ''}\nVoids: ${all.length - live.length}`);
+  $('#ccopy').onclick = () => copyText(`${tenant().name} — ${shopById(sh).name}\nDay close ${SUB.date}\nBills: ${live.length}\nGross: ${inr(cash + upi + card + credit)}\nUPI: ${inr(upi)}${card ? '\nCard: ' + inr(card) : ''}\nCash: ${inr(cash)}\nUdhar given: ${inr(credit)}\nUdhar collected: ${inr(ccash + cupi)}\nCash expenses: ${inr(cex)}\nExpected drawer: ${inr(expected)}${v != null ? `\nCounted: ${inr(counted)}\nVariance: ${inr(v)}` : ''}\nVoids: ${all.length - live.length}`);
 };
 REP.pl = function () {
   const ids = scope(), d = new Date(Date.now() - BIZ), m0 = monthStart();
