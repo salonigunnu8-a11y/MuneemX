@@ -75,7 +75,7 @@ VIEWS.dashboard = function () {
 VIEWS.pos = function () {
   const shopId = posShop();
   if (!shopId) { $('#view').innerHTML = `<div class="card empty"><p>Choose the shop counter you're billing from.</p><button class="btn p" id="pk">Pick shop</button></div>`; $('#pk').onclick = pickShopModal; pickShopModal(); return; }
-  const OB = openBills(shopId); OB.i = Math.max(0, Math.min(OB.i, OB.list.length - 1)); CART = OB.list[OB.i];
+  const OB = openBills(shopId); OB.i = Math.max(0, Math.min(OB.i, OB.list.length - 1)); CART = OB.list[OB.i]; syncOpen(shopId);
   if (CART.mode === 'Credit' && !has('udhar')) CART.mode = 'Cash';
   const P = pol(), mine = liveSales([shopId], sod(Date.now())).filter(s => sellerOf(s) === (S.me && S.me.id));
   // quick scan: only products that are in stock at this counter, best sellers (last 7 days) first
@@ -236,7 +236,7 @@ function renderCart() {
   if ($('#splitc')) $('#splitc').onchange = e => { CART.split = e.target.value; renderCart(); };
   if ($('#upiref')) $('#upiref').oninput = e => { CART.upiRef = e.target.value; };
   if ($('#upiok')) $('#upiok').onchange = e => { CART.upiOk = e.target.checked; refresh(); };
-  if ($('#clr')) $('#clr').onclick = () => { Object.assign(CART, newCart(CART.shopId), { id: CART.id }); saveOpen(); VIEWS.pos(); };
+  if ($('#clr')) $('#clr').onclick = () => { Object.assign(CART, newCart(CART.shopId), { id: CART.id, sid: CART.sid, no: CART.no }); saveOpen(); VIEWS.pos(); };
   if ($('#qr') && window.QRCode && K.net > 0 && shopById(CART.shopId).upi) {
     const sh = shopById(CART.shopId); const amt = CART.mode === 'Split' ? K.net - K.splitCash : K.net;
     try { new QRCode($('#qr'), { text: `upi://pay?pa=${encodeURIComponent(sh.upi)}&pn=${encodeURIComponent(tenant().name + ' ' + sh.name)}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Bill ' + sh.code + '-' + String(sh.seq + 1).padStart(5, '0'))}`, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M }); } catch (e) { }
@@ -329,9 +329,11 @@ VIEWS.bills = function () {
 };
 
 /* ---------- several open bills at once (park one customer, bill the next) ---------- */
-const OPEN = {};
-const newCart = shopId => ({ id: uid('b'), shopId, lines: [], mode: 'Cash', tender: '', split: '', upiOk: false, upiRef: '', approval: null, discType: '%', discVal: '', custName: '', custPhone: '', showCust: false, sp: '', at: Date.now() });
+const OPEN = {};      // my own open bills, per shop
+const OB_OTHERS = {};    // shopId -> open bills held by other people (live, read-only)
+const newCart = shopId => ({ id: uid('b'), shopId, lines: [], mode: 'Cash', tender: '', split: '', upiOk: false, upiRef: '', approval: null, discType: '%', discVal: '', custName: '', custPhone: '', showCust: false, sp: '', at: Date.now(), sid: null, no: null });
 const obKey = shopId => SES.tenantId + '|' + shopId + '|' + (S.me ? S.me.id : '');
+const obLive = () => !!(API && API.openBillNew);
 function openBills(shopId) {
   const k = obKey(shopId);
   if (!OPEN[k]) {
@@ -341,41 +343,152 @@ function openBills(shopId) {
   }
   return OPEN[k];
 }
+// what other counters see of a bill
+const obData = c => ({ lines: c.lines.map(l => ({ ...l })), mode: c.mode, discType: c.discType, discVal: c.discVal, custName: c.custName, custPhone: c.custPhone, showCust: c.showCust, sp: c.sp, at: c.at, tot: billTotal(c) });
+const cartFromRow = r => { const d = r.data || {}, c = { ...newCart(r.shopId), ...d, id: uid('b'), shopId: r.shopId, sid: r.id, no: r.no, approval: null, lines: (d.lines || []).filter(l => prodById(l.pid)).map(l => ({ ...l })) }; delete c.tot; c._sv = JSON.stringify(obData(c)); return c; };
 let _saveT = null;
 function saveOpen() {
   clearTimeout(_saveT);
-  _saveT = setTimeout(() => { try { Object.entries(OPEN).forEach(([k, o]) => localStorage.setItem('mx-open-' + k, JSON.stringify({ i: o.i, list: o.list.map(c => ({ ...c, approval: null })) }))); } catch (e) { } }, 250);
+  _saveT = setTimeout(() => {
+    try { Object.entries(OPEN).forEach(([k, o]) => localStorage.setItem('mx-open-' + k, JSON.stringify({ i: o.i, list: o.list.map(c => ({ ...c, approval: null })) }, (key, v) => key[0] === '_' ? undefined : v))); } catch (e) { }
+    if (obLive() && S.me) Object.entries(OPEN).forEach(([k, o]) => { if (k === obKey(o.list[0] && o.list[0].shopId)) o.list.forEach(pushBill); });
+  }, 300);
 }
+// keep the shared copy of my bill in step: a bill gets its number when the first bottle is scanned,
+// is saved as it changes, and is removed when it is emptied or locked as a sale
+async function pushBill(c) {
+  if (c._busy) { c._again = true; return; }
+  c._busy = true;
+  try {
+    if (c._dead) { if (c.sid) { const id = c.sid; c.sid = null; await API.openBillClose(id); } return; }
+    if (c.lines.length && !c.sid) {
+      if (c._regAt && Date.now() - c._regAt < 8000) return;
+      c._regAt = Date.now(); const r = await API.openBillNew(c.shopId); c.sid = r.id; c.no = r.no; c._sv = '';
+      if (c._dead) { c.sid = null; await API.openBillClose(r.id); return; }
+      renderBillTabs();
+    }
+    if (!c.lines.length && c.sid) { const id = c.sid; c.sid = null; c.no = null; c._sv = ''; await API.openBillClose(id); renderBillTabs(); return; }
+    if (c.sid) { const d = JSON.stringify(obData(c)); if (d !== c._sv) { await API.openBillSave(c.sid, JSON.parse(d)); c._sv = d; } }
+  } catch (e) {
+    if (/someone else/i.test((e && e.message) || '')) { const r = (OB_OTHERS[c.shopId] || []).find(x => x.id === c.sid); lostBill(c, r && r.by); }
+    else console.warn('open bill', e);
+  } finally { c._busy = false; if (c._again) { c._again = false; setTimeout(() => pushBill(c), 50); } }
+}
+function sortBills(OB) {
+  OB.list.sort((a, b) => (a.no || 999) - (b.no || 999) || (a.at || 0) - (b.at || 0));
+  if (CART && OB.list.includes(CART)) OB.i = OB.list.indexOf(CART);
+}
+// someone else (owner / manager) took my bill over, or it disappeared
+function lostBill(c, byId) {
+  const OB = openBills(c.shopId), i = OB.list.indexOf(c); if (i < 0) return;
+  c.sid = null; c._dead = true; OB.list.splice(i, 1);
+  if (!OB.list.length) OB.list.push(newCart(c.shopId));
+  if (CART === c) { OB.i = 0; CART = OB.list[0]; } else OB.i = Math.max(0, OB.list.indexOf(CART));
+  const u = byId && userById(byId);
+  toast(`${t('Bill')} ${c.no || ''} ${u ? t('was taken over by') + ' ' + u.name : t('was closed on another counter')}`, 'info');
+  saveOpen(); if (VIEW === 'pos') renderCart();
+}
+// fetch the shop's live open bills (on opening the counter, then every 20 s as a backup to realtime)
+let _obHooked = false;
+async function syncOpen(shopId) {
+  if (!obLive() || !S.me || !shopId) return;
+  if (!_obHooked && API.onOpenBills) { _obHooked = true; API.onOpenBills(onOpenBillEvent); }
+  const OB = openBills(shopId); if (OB._sync) return; OB._sync = true;
+  try {
+    const rows = await API.openBillsList(shopId), me0 = S.me.id, byId = new Map(rows.map(r => [r.id, r]));
+    OB.list.slice().forEach(c => {
+      const r = c.sid && byId.get(c.sid);
+      if (r && r.by !== me0) lostBill(c, r.by);
+      else if (r) c.no = r.no;
+      else if (c.sid && !c._busy && !(c._regAt && Date.now() - c._regAt < 6000)) lostBill(c, null);   // locked or closed from another counter
+    });
+    if (!OB._resumed) {   // after a reload: bring back my bills from the server
+      OB._resumed = true;
+      rows.filter(r => r.by === me0 && !OB.list.some(c => c.sid === r.id)).forEach(r => OB.list.push(cartFromRow(r)));
+      const empties = OB.list.filter(c => !c.lines.length && !c.sid);
+      if (OB.list.length > empties.length) empties.forEach(c => { if (c !== CART || OB.list.length > 1) OB.list.splice(OB.list.indexOf(c), 1); });
+      if (!OB.list.length) OB.list.push(newCart(shopId));
+      if (!OB.list.includes(CART)) CART = OB.list[0];
+    }
+    const mine = new Set(OB.list.map(c => c.sid).filter(Boolean));
+    OB_OTHERS[shopId] = rows.filter(r => !mine.has(r.id));
+    sortBills(OB); saveOpen();
+  } catch (e) { console.warn('open bills', e); }
+  finally { OB._sync = false; }
+  if (VIEW === 'pos' && CART && CART.shopId === shopId) renderBillTabs();
+}
+function onOpenBillEvent(row, goneId) {
+  if (!S.me) return; const me0 = S.me.id;
+  if (row) {
+    const OB = OPEN[obKey(row.shopId)], c = OB && OB.list.find(x => x.sid === row.id);
+    if (c) { if (row.by !== me0) return lostBill(c, row.by); c.no = row.no; }
+    else if (row.by !== me0) { const L = (OB_OTHERS[row.shopId] || []).filter(r => r.id !== row.id); L.push(row); OB_OTHERS[row.shopId] = L; }
+  } else if (goneId) {
+    Object.keys(OB_OTHERS).forEach(k => OB_OTHERS[k] = OB_OTHERS[k].filter(r => r.id !== goneId));
+    Object.values(OPEN).forEach(o => o.list.slice().forEach(c => { if (c.sid === goneId && !c._busy && !c._dead) lostBill(c, null); }));
+  }
+  if (VIEW === 'pos') renderBillTabs();
+}
+setInterval(() => { if (typeof VIEW !== 'undefined' && VIEW === 'pos' && CART && !document.hidden) syncOpen(CART.shopId); }, 20000);
 const billTotal = c => { try { return cartCalc(c).net; } catch (e) { return 0; } };
+const billName = (c, i) => `${t('Bill')} ${c.no || (obLive() ? '' : i + 1)}`.trim();
 function switchBill(i) { const OB = openBills(CART.shopId); if (i < 0 || i >= OB.list.length) return; OB.i = i; CART = OB.list[i]; saveOpen(); renderCart(); const si = $('#scanin'); if (si) si.focus(); }
 function newBill() {
   const OB = openBills(CART.shopId);
   const empty = OB.list.findIndex(c => !c.lines.length); if (empty >= 0 && empty !== OB.i) return switchBill(empty);
   if (!CART.lines.length) { toast(t('This bill is empty — scan bottles to start it'), 'info'); return; }
   if (OB.list.length >= 9) { toast(t('Up to 9 open bills — finish one first'), 'bad'); return; }
+  const held = billName(CART, OB.i);
   OB.list.push(newCart(CART.shopId)); switchBill(OB.list.length - 1);
-  toast(`${t('Bill')} ${OB.i} ${t('kept on hold')} · ${t('new bill started')}`, 'ok');
+  toast(`${held} ${t('kept on hold')} · ${t('new bill started')}`, 'ok');
 }
+function dropCart(c) { c._dead = true; if (c.sid && obLive()) pushBill(c); }
 function closeBill(c) {
   const OB = openBills(c.shopId), i = OB.list.indexOf(c); if (i >= 0) OB.list.splice(i, 1);
+  dropCart(c);
   if (!OB.list.length) OB.list.push(newCart(c.shopId));
+  const fresh = OB.list.findIndex(x => !x.lines.length);
+  if (fresh < 0 && obLive()) OB.list.push(newCart(c.shopId));   // the counter is free again: next scan starts the next free bill number
   const waiting = OB.list.findIndex(x => x.lines.length);
-  OB.i = waiting >= 0 ? waiting : 0; CART = OB.list[OB.i]; saveOpen();
+  OB.i = waiting >= 0 && !obLive() ? waiting : Math.max(0, OB.list.findIndex(x => !x.lines.length)); CART = OB.list[OB.i]; saveOpen();
 }
 function renderBillTabs() {
   const el = $('#billtabs'); if (!el || !CART) return; const OB = openBills(CART.shopId);
-  el.innerHTML = OB.list.map((c, i) => `<button class="btab ${i === OB.i ? 'on' : ''}" data-bt="${i}" title="${t('Bill')} ${i + 1}"><span>${t('Bill')} ${i + 1}</span><small>${c.lines.length ? inr(billTotal(c)) : t('empty')}</small>${OB.list.length > 1 ? `<i data-bx="${i}" title="${t('Remove this bill')}">×</i>` : ''}</button>`).join('')
+  const mine = OB.list.map((c, i) => ({ k: c.no || 900 + i, html: `<button class="btab ${i === OB.i ? 'on' : ''}" data-bt="${i}" title="${billName(c, i)} · ${t('you')}"><span>${c.no || !obLive() ? billName(c, i) : (c.lines.length ? t('Bill') + ' …' : t('New bill'))}</span><small>${c.lines.length ? inr(billTotal(c)) : t('empty')}</small>${OB.list.length > 1 ? `<i data-bx="${i}" title="${t('Remove this bill')}">×</i>` : ''}</button>` }));
+  const others = (OB_OTHERS[CART.shopId] || []).filter(r => !OB.list.some(c => c.sid === r.id)).map(r => { const u = userById(r.by), d = r.data || {}; return { k: r.no, html: `<button class="btab lock" data-ob="${r.id}" title="${t('Being billed by')} ${esc(u ? u.name : '—')}"><span>${ic('lock', 11)} ${t('Bill')} ${r.no}</span><small>${esc(u ? String(u.name).split(' ')[0] : '—')} · ${(d.lines || []).length ? inr(d.tot || 0) : t('empty')}</small></button>` }; });
+  el.innerHTML = [...mine, ...others].sort((a, b) => a.k - b.k).map(x => x.html).join('')
     + `<button class="btab add" id="btnew" title="${t('Keep this customer waiting and start a new bill')}">+ ${t('New bill')}${hasKeys() ? ' <kbd>8</kbd>' : ''}</button>`;
   $$('[data-bt]').forEach(b => b.onclick = e => { if (e.target.dataset.bx) return; switchBill(+b.dataset.bt); });
+  $$('[data-ob]').forEach(b => b.onclick = () => otherBillModal(b.dataset.ob));
   $$('[data-bx]').forEach(x => x.onclick = e => {
     e.stopPropagation(); const i = +x.dataset.bx, c = OB.list[i];
     if (c.lines.length && !x.dataset.arm) { x.dataset.arm = 1; x.textContent = t('Remove?'); setTimeout(() => { if (x.isConnected) { delete x.dataset.arm; x.textContent = '×'; } }, 3000); return; }
-    OB.list.splice(i, 1); if (OB.i >= OB.list.length) OB.i = OB.list.length - 1; else if (i < OB.i) OB.i--;
+    OB.list.splice(i, 1); dropCart(c); if (OB.i >= OB.list.length) OB.i = OB.list.length - 1; else if (i < OB.i) OB.i--;
     CART = OB.list[OB.i]; saveOpen(); renderCart();
   });
   $('#btnew').onclick = newBill;
   const k = $('#keys'); if (k) k.innerHTML = keysHelp();
   if ($('#keytog')) $('#keytog').onclick = () => { try { localStorage.setItem('mx-keys', hasKeys() ? 'off' : 'on'); } catch (e) { } renderBillTabs(); toast(hasKeys() ? t('Number-key shortcuts on') : t('Number-key shortcuts off'), 'ok'); };
+}
+// a bill someone else is billing: see it live; the owner or a manager can take it over
+function otherBillModal(id) {
+  const r = (OB_OTHERS[CART.shopId] || []).find(x => x.id === id); if (!r) return renderBillTabs();
+  const u = userById(r.by), d = r.data || {}, lines = (d.lines || []).filter(l => prodById(l.pid)), can = ['owner', 'manager'].includes(role());
+  modal(`<h2>${ic('lock', 18)} ${t('Bill')} ${r.no}</h2>
+   <p>${t('Being billed by')} <b>${esc(u ? u.name : '—')}</b>${u ? ` <span class="badge">${t(u.role)}</span>` : ''} · ${t('updated')} ${tm(r.ts)}</p>
+   ${lines.length ? `<div class="tbl"><table><tr><th>${t('Product')}</th><th class="r">${t('Qty')}</th></tr>${lines.map(l => { const p = prodById(l.pid); return `<tr><td>${esc(pname(p))} <span class="small mute">${ppack(p)}</span></td><td class="r">${l.qty}</td></tr>`; }).join('')}<tr><td class="b">${t('Total')}</td><td class="r b">${inr(d.tot || 0)}</td></tr></table></div>` : `<p class="mute">${t('No bottles scanned yet.')}</p>`}
+   <p class="small mute">${t('This bill is locked to the person billing it, so two people never add to the same bill. Your next scan goes into your own bill.')}</p>
+   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="obx">${t('Close')}</button>${can ? `<button class="btn p" id="obt">${t('Take over this bill')}</button>` : ''}</div>`);
+  $('#obx').onclick = closeModal;
+  if ($('#obt')) $('#obt').onclick = async () => {
+    const row = await run(() => API.openBillTake(id), $('#obt')); if (!row) return;
+    closeModal(); OB_OTHERS[row.shopId] = (OB_OTHERS[row.shopId] || []).filter(x => x.id !== id);
+    const OB = openBills(row.shopId), c = cartFromRow(row);
+    const spare = OB.list.findIndex(x => !x.lines.length && !x.sid); if (spare >= 0 && OB.list.length > 1) OB.list.splice(spare, 1);
+    if (spare >= 0 && OB.list.length === 1 && !OB.list[0].lines.length) OB.list.splice(0, 1);
+    OB.list.push(c); CART = c; sortBills(OB); saveOpen(); renderCart();
+    toast(`${t('Bill')} ${row.no} ${t('is now yours')}`, 'ok');
+  };
 }
 // people who can be credited with a bill at this shop
 const sellersFor = shopId => { const me0 = S.me; const list = tUsers().filter(u => u.active !== false && (u.shopId === shopId || u.role === 'owner' || u.role === 'manager')); return [me0, ...list.filter(u => u.id !== me0.id)].filter(Boolean); };

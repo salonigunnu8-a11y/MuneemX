@@ -212,3 +212,18 @@ function code128Svg(text, h = 44) {
   return `<svg class="c128" viewBox="0 0 ${x + 10} ${h}" preserveAspectRatio="none" fill="currentColor" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
 }
 const isManualCode = c => /[A-Za-z]/.test(String(c || '')) || String(c || '').length < 8;
+
+// ---- EAN-13: the standard retail barcode, printed real-size so any scanner reads it ----
+const EAN_L = '0001101 0011001 0010011 0111101 0100011 0110001 0101111 0111011 0110111 0001011'.split(' ');
+const EAN_P = 'LLLLLL LLGLGG LLGGLG LLGGGL LGLLGG LGGLLG LGGGLL LGLGLG LGLGGL LGGLGL'.split(' ');
+const eanOk = c => { const s = String(c || ''); if (!/^\d{13}$/.test(s)) return false; let t = 0; for (let i = 0; i < 12; i++) t += +s[i] * (i % 2 ? 3 : 1); return (10 - t % 10) % 10 === +s[12]; };
+function ean13Svg(code, h = 44) {
+  const s = String(code), inv = b => b.replace(/./g, x => x === '1' ? '0' : '1');
+  let bits = '101'; const par = EAN_P[+s[0]];
+  for (let i = 1; i <= 6; i++) { const l = EAN_L[+s[i]]; bits += par[i - 1] === 'L' ? l : inv(l).split('').reverse().join(''); }
+  bits += '01010'; for (let i = 7; i <= 12; i++) bits += inv(EAN_L[+s[i]]); bits += '101';
+  let out = '', x = 9; for (let i = 0; i < bits.length; i++) { if (bits[i] === '1') { let n = 1; while (bits[i + 1] === '1') { n++; i++; } out += `<rect x="${x + i - n + 1}" y="0" width="${n}" height="${h}"/>`; } }
+  return `<svg class="c128" viewBox="0 0 ${bits.length + 18} ${h}" preserveAspectRatio="none" fill="currentColor" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
+}
+// a real, scannable barcode for any product code: EAN-13 when it is one, Code 128 otherwise
+const printCodeSvg = (code, h = 44) => eanOk(code) ? ean13Svg(code, h) : code128Svg(code, h);

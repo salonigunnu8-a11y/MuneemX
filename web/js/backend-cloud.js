@@ -9,7 +9,8 @@ const STAFF_DOMAIN = 'staff.muneemx.app'; // synthetic e-mail domain for PIN log
 const staffEmail = (slug, username) => `${slugify(username)}.${slug}@${STAFF_DOMAIN}`;
 
 const CloudAPI = (() => {
-  let sb = null, channel = null, onChangeCb = null;
+  let sb = null, channel = null, onChangeCb = null, obCb = null;
+  const mOB = r => r && r.id ? ({ id: r.id, shopId: r.shop_id, no: r.no, by: r.member_id, data: r.data || {}, ts: Date.parse(r.updated_at) || Date.now() }) : null;
   const LOAD_DAYS = 40;
 
   function client() {
@@ -116,7 +117,11 @@ const CloudAPI = (() => {
           await refreshStock();
           onChangeCb && onChangeCb();
         } catch (e) { console.warn('realtime', e); }
-      }).subscribe();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'open_bills', filter: `tenant_id=eq.${tid}` }, p => obCb && obCb(mOB(p.new)))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'open_bills', filter: `tenant_id=eq.${tid}` }, p => obCb && obCb(mOB(p.new)))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'open_bills' }, p => obCb && p.old && p.old.id && obCb(null, p.old.id))
+      .subscribe();
   }
 
   // after sign-in: find membership / admin flag and load data
@@ -200,6 +205,13 @@ const CloudAPI = (() => {
       S.creditPayments = [...cp, ...(S.creditPayments || [])]; S.loadedFrom = from;
     },
     // returns a one-time approval token (string) or null; the token is then passed instead of the PIN
+    // live open bills shared by everyone billing at a shop
+    onOpenBills(cb) { obCb = cb; },
+    async openBillsList(shopId) { return ok(await client().from('open_bills').select('*').eq('shop_id', shopId).order('no')).map(mOB); },
+    async openBillNew(shopId) { return mOB(ok(await client().rpc('open_bill_new', { p_shop: shopId }))); },
+    async openBillSave(id, data) { ok(await client().rpc('open_bill_save', { p_id: id, p_data: data })); },
+    async openBillTake(id) { return mOB(ok(await client().rpc('open_bill_take', { p_id: id }))); },
+    async openBillClose(id) { ok(await client().rpc('open_bill_close', { p_id: id })); },
     async verifyApproval(shopId, approverId, pin) { return ok(await client().rpc('verify_approval', { p_shop: shopId || null, p_approver: approverId, p_pin: pin })) || null; },
     async lockSale(shopId, lines, pay, approval) {
       const r = ok(await client().rpc('lock_sale', { p_shop: shopId, p_lines: lines.map(l => ({ product_id: l.pid, qty: l.qty, method: l.m })), p_mode: pay.mode, p_cash: pay.cash || 0, p_upi_ref: pay.upiRef || '', p_approver: approval ? approval.approverId : null, p_pin: approval ? approval.pin : null, p_discount: pay.discount || 0, p_cust_name: pay.custName || '', p_cust_phone: pay.custPhone || '', p_salesperson: pay.sp || null }));

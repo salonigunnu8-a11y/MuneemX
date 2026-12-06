@@ -228,6 +228,21 @@ const DemoAPI = (() => {
     async signOut() { SES = null; S.me = null; try { sessionStorage.removeItem('mx_ses_demo'); } catch (e) { } },
     async load() { },
     async ensureRange() { },
+    // live open bills (demo: shared between the logins on this browser)
+    onOpenBills() { },
+    async openBillsList(shopId) { return (DB._ob || []).filter(b => b.shopId === shopId).sort((a, b) => a.no - b.no).map(b => ({ ...b, data: JSON.parse(JSON.stringify(b.data)) })); },
+    async openBillNew(shopId) {
+      DB._ob = (DB._ob || []).filter(b => b.ts > Date.now() - 18 * 3600e3 && (b.by === SES.userId || (b.data.lines || []).length || b.ts > Date.now() - 20 * 60e3));
+      let no = 1; while (DB._ob.some(b => b.shopId === shopId && b.no === no)) no++;
+      const r = { id: uid('ob'), tenantId: SES.tenantId, shopId, no, by: SES.userId, data: {}, ts: Date.now() }; DB._ob.push(r); save(); return { ...r };
+    },
+    async openBillSave(id, data) { const b = (DB._ob || []).find(x => x.id === id); if (!b || b.by !== SES.userId) throw new Error('This bill is now with someone else'); b.data = data; b.ts = Date.now(); save(); },
+    async openBillTake(id) {
+      const b = (DB._ob || []).find(x => x.id === id); if (!b) throw new Error('This bill is already closed');
+      if (b.by !== SES.userId && !['owner', 'manager'].includes(role())) throw new Error('Only the owner or a manager can take over a bill');
+      b.by = SES.userId; b.ts = Date.now(); log('Open bill taken over', 'Bill ' + b.no); save(); return { ...b, data: JSON.parse(JSON.stringify(b.data)) };
+    },
+    async openBillClose(id) { DB._ob = (DB._ob || []).filter(x => x.id !== id); save(); },
     async verifyApproval(shopId, approverId, pin) { return pinOk(approverId, pin, shopId); },
     async lockSale(shopId, lines, pay, approval) {
       const P = pol();

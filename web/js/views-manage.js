@@ -209,7 +209,54 @@ function labelModal(p) {
   $('#lbx').onclick = closeModal;
   $('#lbp').onclick = () => { const n = Math.max(1, Math.min(200, +$('#lbn').value || 1)); closeModal(); printHTML(`<div class="lblsheet">${Array.from({ length: n }, () => labelHtml(p)).join('')}</div>`); };
 }
-const labelHtml = p => `<div class="lbl"><div class="ln">${esc(pname(p))}</div><div class="lp">${esc(p.pack)}${p.sizeMl ? ' · ' + p.sizeMl + (isLiquor(p) ? 'ml' : '') : ''} · MRP ₹${p.mrp}</div>${code128Svg(p.barcode, 40)}<div class="lc">${esc(p.barcode)}</div></div>`;
+// print / save as PDF: barcodes of every active product (sheet labels, thermal labels or a list)
+function printAllBarcodesModal() {
+  const BP = SUB.bp || (SUB.bp = { cat: '', shop: '', stock: false, extra: true, lay: 'a4', n: 1, q: '' });
+  const cats = [...new Set(visibleProducts().map(p => p.category))].sort();
+  const pick = () => {
+    let list = visibleProducts().filter(p => p.barcode);
+    if (BP.cat) list = list.filter(p => p.category === BP.cat);
+    if (BP.q) { const w = BP.q.toLowerCase().split(/\s+/); list = list.filter(p => w.every(x => (pname(p) + ' ' + p.pack + ' ' + p.barcode).toLowerCase().includes(x))); }
+    const ids = BP.shop ? [BP.shop] : tShops().map(s => s.id);
+    if (BP.stock) list = list.filter(p => ids.some(id => stockOf(id, p.id) > 0));
+    return list.sort((a, b) => a.category.localeCompare(b.category) || pname(a).localeCompare(pname(b)) || (a.sizeMl || 0) - (b.sizeMl || 0));
+  };
+  const codesOf = p => { const c = [{ code: p.barcode, u: 1 }]; if (BP.extra) linkedCodes(p.id).filter(x => x !== p.barcode).forEach(x => c.push({ code: x, u: (S.bcUnits || {})[x] || 1 })); return c; };
+  const draw = () => {
+    const list = pick(), labels = list.reduce((n, p) => n + codesOf(p).length, 0) * BP.n;
+    modal(`<h2>${ic('scan', 18)} ${t('Print all barcodes')}</h2>
+     <p class="small mute">${t('Every active product with a real, scannable barcode. Print it, or choose “Save as PDF” in the print window to download a PDF.')}</p>
+     <div class="grid g2">
+      <div><label class="f">${t('Category')}</label><select id="bpc"><option value="">${t('All categories')}</option>${cats.map(c => `<option ${BP.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div><label class="f">${t('Shop')}</label><select id="bps"><option value="">${t('All shops')}</option>${tShops().map(s => `<option value="${s.id}" ${BP.shop === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <div><label class="f">${t('Layout')}</label><select id="bpl">${[['a4', 'A4 sheet — labels, 3 across'], ['thermal', 'Label printer — 50 × 25 mm'], ['list', 'A4 list — product, MRP & barcode']].map(([k, l]) => `<option value="${k}" ${BP.lay === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></div>
+      <div><label class="f">${t('Copies of each')}</label><input id="bpn" type="number" min="1" max="50" value="${BP.n}" ${BP.lay === 'list' ? 'disabled' : ''}></div>
+     </div>
+     <input id="bpq" placeholder="${t('Search product or barcode (optional)')}" value="${esc(BP.q)}" style="margin-top:10px">
+     <label class="row small" style="margin-top:10px;font-weight:600"><input type="checkbox" id="bpk" style="width:auto" ${BP.stock ? 'checked' : ''}> ${t('Only products in stock')}${BP.shop ? '' : ' (' + t('at any shop') + ')'}</label>
+     <label class="row small" style="margin-top:6px;font-weight:600"><input type="checkbox" id="bpx" style="width:auto" ${BP.extra ? 'checked' : ''}> ${t('Also extra linked barcodes (carton / other codes)')}</label>
+     <div class="flash info" style="margin:12px 0 0">${ic('box', 14)} <span><b>${list.length}</b> ${t('products')} · <b>${BP.lay === 'list' ? list.reduce((n, p) => n + codesOf(p).length, 0) : labels}</b> ${t(BP.lay === 'list' ? 'barcodes' : 'labels')}${BP.lay === 'a4' ? ' · ~' + Math.max(1, Math.ceil(labels / 24)) + ' ' + t('A4 pages') : ''}</span></div>
+     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="bpx0">${t('Close')}</button><button class="btn p" id="bpp" ${list.length ? '' : 'disabled'}>${ic('receipt')} ${t('Print / Save PDF')}</button></div>`);
+    const set = (k, v) => { BP[k] = v; draw(); };
+    $('#bpc').onchange = e => set('cat', e.target.value); $('#bps').onchange = e => set('shop', e.target.value);
+    $('#bpl').onchange = e => set('lay', e.target.value); $('#bpn').onchange = e => set('n', Math.max(1, Math.min(50, +e.target.value || 1)));
+    $('#bpk').onchange = e => set('stock', e.target.checked); $('#bpx').onchange = e => set('extra', e.target.checked);
+    $('#bpq').onchange = e => set('q', e.target.value.trim());
+    $('#bpx0').onclick = closeModal;
+    $('#bpp').onclick = () => { closeModal(); printHTML(barcodeSheet(list, codesOf)); };
+  };
+  draw();
+}
+function barcodeSheet(list, codesOf) {
+  const BP = SUB.bp, tn = tenant(), sh = BP.shop ? shopById(BP.shop) : null;
+  const size = p => `${esc(p.pack)}${p.sizeMl ? ' · ' + p.sizeMl + (isLiquor(p) ? 'ml' : '') : ''}`;
+  const one = (p, c) => `<div class="lbl${BP.lay === 'thermal' ? ' th' : ''}"><div class="ln">${esc(pname(p))}</div><div class="lp">${size(p)}${c.u > 1 ? ` · <b>${t('Carton')} × ${c.u}</b>` : ''} · MRP ₹${p.mrp}</div>${printCodeSvg(c.code, 40)}<div class="lc">${esc(c.code)}</div></div>`;
+  if (BP.lay === 'list') return `<div class="prep bcl"><h1>${esc(tn.name)} — ${t('Product barcodes')}</h1><div class="pm">${sh ? esc(sh.name) + ' · ' : ''}${BP.cat ? esc(BP.cat) + ' · ' : ''}${list.length} ${t('products')} · ${t('Printed')} ${dtm(Date.now())}</div>
+    <table class="pt"><tr><th>#</th><th>${t('Product')}</th><th>${t('Pack')}</th><th class="r">MRP</th>${BP.shop ? `<th class="r">${t('Stock')}</th>` : ''}<th>${t('Barcode')}</th></tr>${list.map((p, i) => codesOf(p).map((c, j) => `<tr><td>${j ? '' : i + 1}</td><td>${j ? '' : `<b>${esc(pname(p))}</b><div class="small">${esc(p.category)}</div>`}</td><td>${size(p)}${c.u > 1 ? `<div class="small">${t('Carton')} × ${c.u}</div>` : ''}</td><td class="r">${j ? '' : '₹' + p.mrp}</td>${BP.shop ? `<td class="r">${j ? '' : stockOf(BP.shop, p.id)}</td>` : ''}<td class="bcc">${printCodeSvg(c.code, 40)}<div class="lc">${esc(c.code)}</div></td></tr>`).join('')).join('')}</table></div>`;
+  const all = []; list.forEach(p => codesOf(p).forEach(c => { for (let k = 0; k < BP.n; k++) all.push(one(p, c)); }));
+  return BP.lay === 'thermal' ? `<style>@page{size:50mm 25mm;margin:0}</style><div class="thsheet">${all.join('')}</div>` : `<div class="lblsheet a4">${all.join('')}</div>`;
+}
+const labelHtml = p => `<div class="lbl"><div class="ln">${esc(pname(p))}</div><div class="lp">${esc(p.pack)}${p.sizeMl ? ' · ' + p.sizeMl + (isLiquor(p) ? 'ml' : '') : ''} · MRP ₹${p.mrp}</div>${printCodeSvg(p.barcode, 40)}<div class="lc">${esc(p.barcode)}</div></div>`;
 INV.catalog = function () {
   const F = SUB.f || (SUB.f = newProdForm('liquor'));
   const own = S.products.filter(p => p.tenantId === SES.tenantId), master = S.products.filter(p => !p.tenantId);
@@ -232,15 +279,16 @@ INV.catalog = function () {
    <div><label class="f">${F.type === 'desi' ? 'Manual code' : F.type === 'other' ? 'Barcode or manual code' : 'Barcode'}</label><div class="row" style="gap:6px"><input data-f="barcode" value="${esc(F.barcode)}" class="mono" placeholder="${F.type === 'liquor' ? 'scan or leave blank' : 'e.g. ' + nextCode(F.type === 'desi' ? 'D' : 'X')}" style="text-transform:${F.type === 'liquor' ? 'none' : 'uppercase'}">${F.type !== 'liquor' ? `<button class="btn" type="button" id="csug" title="Next free code">Auto</button>` : ''}</div></div></div>
    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn p" id="csave">${ic('plus')} Save to database</button></div>
    <p class="small mute">Once saved, the product can be billed by barcode or AI label scan at every shop in this workspace. Unknown products stay locked out of billing.</p></div>
-   <div class="card"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">Your catalog</h3><span class="sp"></span><input id="catq" placeholder="Search product or barcode" value="${esc(SUB.cq)}" style="max-width:240px"></div>
+   <div class="card"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">Your catalog</h3><span class="sp"></span><button class="btn sm" id="bpall" title="${t('Print all barcodes')}">${ic('scan', 14)} ${t('Print all barcodes')}</button><input id="catq" placeholder="Search product or barcode" value="${esc(SUB.cq)}" style="max-width:240px"></div>
    <div class="small mute" style="margin-bottom:8px">${visibleProducts().length} products · ${own.length} added by you · rest from MuneemX master list</div>
-   <div class="tbl"><table><tr><th></th><th>Product</th><th>Pack</th><th>Barcode</th><th class="r">MRP</th><th class="r">Cost</th><th>Source</th><th></th></tr>${list.map(p => `<tr style="${p.active === false ? 'opacity:.5' : ''}"><td style="width:46px">${pimg(p)}</td><td><div class="b small">${esc(pname(p))}</div><div class="small mute">${p.category}${p.active === false ? ' · <span>Hidden</span>' : ''}</div></td><td class="small">${ppack(p)}</td><td class="mono small">${p.barcode}</td><td class="r">${inr(p.mrp)}</td><td class="r">${inr(p.cost)}</td><td>${p.tenantId ? `<span class="badge br">${p.src === 'ai' ? 'AI enrolled' : 'Added'}</span>` : `<span class="badge">Master</span>${p.custom ? ' <span class="badge warn">Edited</span>' : ''}`}</td><td><button class="btn sm" data-edit="${p.id}">Edit</button>${p.tenantId && isManualCode(p.barcode) ? ` <button class="btn sm" data-lbl="${p.id}" title="Print code labels">Label</button>` : ''}</td></tr>`).join('')}</table></div></div></div>`;
+   <div class="tbl"><table><tr><th></th><th>Product</th><th>Pack</th><th>Barcode</th><th class="r">MRP</th><th class="r">Cost</th><th>Source</th><th></th></tr>${list.map(p => `<tr style="${p.active === false ? 'opacity:.5' : ''}"><td style="width:46px">${pimg(p)}</td><td><div class="b small">${esc(pname(p))}</div><div class="small mute">${p.category}${p.active === false ? ' · <span>Hidden</span>' : ''}</div></td><td class="small">${ppack(p)}</td><td class="mono small">${p.barcode}</td><td class="r">${inr(p.mrp)}</td><td class="r">${inr(p.cost)}</td><td>${p.tenantId ? `<span class="badge br">${p.src === 'ai' ? 'AI enrolled' : 'Added'}</span>` : `<span class="badge">Master</span>${p.custom ? ' <span class="badge warn">Edited</span>' : ''}`}</td><td><button class="btn sm" data-edit="${p.id}">Edit</button>${p.barcode ? ` <button class="btn sm" data-lbl="${p.id}" title="Print code labels">Label</button>` : ''}</td></tr>`).join('')}</table></div></div></div>`;
   $$('[data-f]').forEach(i => i.oninput = i.onchange = () => { F[i.dataset.f] = i.value; if (i.dataset.f === 'pack' && PACK_ML[i.value]) { F.sizeMl = PACK_ML[i.value]; $('[data-f=sizeMl]').value = F.sizeMl; } });
   $$('[data-pt]').forEach(b => b.onclick = () => { const k = b.dataset.pt; if (F.type === k) return; SUB.f = { ...newProdForm(k), brand: F.brand, name: F.name, mrp: F.mrp, cost: F.cost, img: F.img }; INV.catalog(); });
   if ($('#csug')) $('#csug').onclick = () => { F.barcode = nextCode(F.type === 'desi' ? 'D' : 'X'); $('[data-f=barcode]').value = F.barcode; };
   $('#catq').oninput = e => { SUB.cq = e.target.value; INV.catalog(); const n = $('#catq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
   $$('[data-edit]').forEach(b => b.onclick = () => editProductModal(prodById(b.dataset.edit), () => INV.catalog()));
   $$('[data-lbl]').forEach(b => b.onclick = () => labelModal(prodById(b.dataset.lbl)));
+  $('#bpall').onclick = printAllBarcodesModal;
   $('#cimg').onclick = () => pickImage(im => { F.img = im; INV.catalog(); });
   if ($('#cfind')) $('#cfind').onclick = async () => {
     if (!String(F.brand || '').trim()) { toast(t('Enter the brand first.'), 'bad'); $('[data-f=brand]').focus(); return; }
