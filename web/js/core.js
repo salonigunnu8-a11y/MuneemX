@@ -221,3 +221,34 @@ function pimg(p, size = 36) {
   const st = `width:${size}px;height:${size}px`;
   return p && p.img ? `<img class="pimg" src="${esc(p.img)}" alt="" style="${st}" loading="lazy">` : `<span class="pimg ph" style="${st};font-size:${Math.round(size * .36)}px">${esc(ini(p ? p.brand : '?'))}</span>`;
 }
+
+/* ---- phones: every table becomes a stack of cards (label : value), so nothing scrolls sideways ----
+   Each cell gets its column name in data-l; CSS (≤760px) shows rows as cards. Cells spanning several
+   columns (day / total rows) show full width. Works on every screen without changing their code. */
+function mobTables(root) {
+  (root || document).querySelectorAll('table:not(.mt):not(.nomob)').forEach(tb => {
+    if (tb.closest('.receipt, #printarea')) return;
+    const rows = [...tb.rows]; if (!rows.length) return;
+    const head = []; for (const r of rows) { if (r.cells.length && [...r.cells].every(c => c.tagName === 'TH')) head.push(r); else break; }
+    const labels = [];
+    head.forEach((r, hi) => { let i = 0; [...r.cells].forEach(c => { const span = c.colSpan || 1, txt = c.textContent.trim(); for (let k = 0; k < span; k++) { labels[i] = hi && labels[i] && txt ? labels[i] + ' · ' + txt : (txt || labels[i] || ''); i++; } }); r.classList.add('mh'); });
+    rows.slice(head.length).forEach(r => {
+      let i = 0;
+      [...r.cells].forEach(c => {
+        const span = c.colSpan || 1;
+        if (span > 1 && r.cells.length <= 2) c.classList.add('mfull'); else c.dataset.l = labels[i] || '';
+        if (!c.textContent.trim() && !c.querySelector('input,button,select,a,svg,img')) c.classList.add('mempty');
+        i += span;
+      });
+      if (r.cells.length === 1) r.classList.add('msolo');
+    });
+    tb.classList.add('mt');
+  });
+}
+(function () {
+  let q = false;
+  const run = () => { q = false; mobTables(document.getElementById('view')); mobTables(document.getElementById('modal')); };
+  const obs = new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } });
+  const start = () => obs.observe(document.body, { childList: true, subtree: true });
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();

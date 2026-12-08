@@ -329,3 +329,29 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .offbar{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:99px;border:0;font:600 13px/1 inherit;font-family:inherit;color:#fff;background:#b45309;box-shadow:0 6px 20px rgba(0,0,0,.2);cursor:pointer}
 .offbar.bad{background:var(--bad)}
 .flash.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+/* desktop: the side menu scrolls when it is taller than the window */
+.side{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+.side::-webkit-scrollbar{width:6px}.side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:6px}
+/* phones: everything fits the screen width — tabs wrap, tables become cards */
+@media (max-width:760px){
+ .tabs{flex-wrap:wrap;overflow:visible;gap:6px;border-bottom:0;margin:0 0 12px!important;padding:0!important}
+ .tabs a{border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;background:var(--card)}
+ .tabs a.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+ .tabs>.sp{display:none}.tabs>span:not(.sp){flex-basis:100%;font-size:12px}
+ .seg{flex-wrap:wrap}.billtabs{flex-wrap:wrap;overflow:visible}
+ .row{flex-wrap:wrap}
+ .tbl:has(table.mt){border:0;max-height:none;overflow:visible;border-radius:0}
+ table.mt,table.mt>tbody,table.mt>thead{display:block;width:100%;min-width:0}
+ table.mt tr{display:block;border:1px solid var(--line);border-radius:12px;margin:0 0 8px;padding:6px 12px;background:var(--card)}
+ table.mt tr.mh{display:none}
+ table.mt td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0!important;border:0!important;text-align:right;white-space:normal;min-width:0;word-break:break-word}
+ table.mt td::before{content:attr(data-l);color:var(--mute);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;text-align:left;flex:0 1 45%}
+ table.mt td[data-l=""]::before{content:none}
+ table.mt td:first-child{justify-content:flex-start;text-align:left;font-size:14.5px}
+ table.mt td:first-child::before{content:none}
+ table.mt td.mempty{display:none}
+ table.mt td.mfull{display:block;text-align:left;font-weight:700}
+ table.mt tr.msolo{background:color-mix(in srgb,var(--mute) 8%,transparent);border-style:dashed}
+ table.mt td input,table.mt td select{max-width:55%}
+ table.mt tr:has(td.b:first-child):last-child{background:color-mix(in srgb,var(--brand) 6%,transparent)}
+}
