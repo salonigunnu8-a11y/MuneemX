@@ -7,7 +7,7 @@
 const INV = {};
 VIEWS.inventory = function () {
   SUB.tab = SUB.tab || 'stock';
-  const tabs = [['stock', 'Stock'], ['health', 'Stock health'], ['inward', 'Stock inward'], ...(has('purchases') && ['owner', 'manager'].includes(role()) ? [['suppliers', 'Suppliers']] : []), ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') && has('transfers') ? [['transfer', 'Transfer']] : []), ...(has('count') ? [['count', 'Physical count']] : []), ['register', 'Daily register'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
+  const tabs = [['stock', 'Stock'], ['health', 'Stock health'], ['inward', 'Stock inward'], ...(has('purchases') && ['owner', 'manager'].includes(role()) ? [['suppliers', 'Suppliers']] : []), ...(tShops().length > 1 && (role() === 'owner' || role() === 'manager') && has('transfers') ? [['transfer', 'Transfer']] : []), ...(has('count') ? [['count', 'Physical count']] : []), ['register', 'Daily register'], ['loans', 'Stock udhaar'], ['links', 'Link barcodes'], ['catalog', 'Product catalog']];
   if (!tabs.some(x => x[0] === SUB.tab)) SUB.tab = tabs[0][0];
   $('#view').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<a data-t="${k}" class="${SUB.tab === k ? 'on' : ''}">${t}</a>`).join('')}</div><div id="inv"></div>`;
   $$('[data-t]').forEach(a => a.onclick = () => { SUB = { tab: a.dataset.t }; VIEWS.inventory(); });

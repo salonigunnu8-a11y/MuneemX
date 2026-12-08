@@ -35,8 +35,9 @@ const CloudAPI = (() => {
   const mShop = s => ({ id: s.id, tenantId: s.tenant_id, name: s.name, code: s.code, address: s.address, license: s.license, upi: s.upi, isMain: !!s.is_main, seq: s.seq, lastHash: s.last_hash });
   const mMember = m => ({ id: m.id, tenantId: m.tenant_id, userId: m.user_id, name: m.name, username: m.username, role: m.role, shopId: m.shop_id, phone: m.phone, salary: +m.salary, commission: +m.commission, joined: ms(m.joined_at), active: m.active });
   const mProduct = p => ({ img: p.image_url || null, id: p.id, tenantId: p.tenant_id, brand: p.brand, name: p.name, category: p.category, pack: p.pack, sizeMl: p.size_ml, mrp: +p.mrp, cost: +p.cost, barcode: p.barcode, w: +p.popularity, src: p.source, active: p.active });
-  const mSale = s => ({ id: s.id, no: s.bill_no, tenantId: s.tenant_id, shopId: s.shop_id, userId: s.member_id, ts: ms(s.ts), total: +s.total, cost: +s.cost, mode: s.mode, cash: +s.cash, upi: +s.upi, card: +(s.card || 0), sp: s.salesperson_id || null, gross: +(s.gross ?? s.total), discount: +(s.discount || 0), credit: +(s.credit || 0), customerId: s.customer_id, upiRef: s.upi_ref, status: s.status, prev: s.prev_hash, hash: s.hash, voidBy: s.void_by, voidReason: s.void_reason, voidTs: ms(s.void_ts),
+  const mSale = s => ({ id: s.id, no: s.bill_no, tenantId: s.tenant_id, shopId: s.shop_id, userId: s.member_id, ts: ms(s.ts), total: +s.total, cost: +s.cost, mode: s.mode, cash: +s.cash, upi: +s.upi, card: +(s.card || 0), sp: s.salesperson_id || null, gross: +(s.gross ?? s.total), discount: +(s.discount || 0), credit: +(s.credit || 0), customerId: s.customer_id, src: s.source || 'pos', upiRef: s.upi_ref, status: s.status, prev: s.prev_hash, hash: s.hash, voidBy: s.void_by, voidReason: s.void_reason, voidTs: ms(s.void_ts),
     items: (s.sale_items || []).sort((a, b) => a.id - b.id).map(i => ({ pid: i.product_id, qty: i.qty, price: +i.price, cost: +i.cost, m: i.method })) });
+  const mParcha = r => ({ id: r.id, shopId: r.shop_id, day: r.day, lines: (r.lines || []).map(l => ({ pid: l.product_id, opening: +l.opening, received: +l.received, billed: +l.billed, sold: +l.sold, closing: +l.closing, mrp: +l.mrp, amount: +l.amount })), billed: +r.billed, parcha: +r.parcha, total: +r.total, bottles: +r.bottles, expenses: +r.expenses, saleId: r.sale_id, billNo: r.bill_no || '', note: r.note || '', by: r.member_id, ts: ms(r.ts) });
   const mMove = m => ({ id: m.id, shopId: m.shop_id, ts: ms(m.ts), pid: m.product_id, qty: m.qty, type: m.type, ref: m.ref, party: m.party, by: m.member_id });
   const mCPay = x => ({ id: x.id, tenantId: x.tenant_id, shopId: x.shop_id, customerId: x.customer_id, amount: +x.amount, mode: x.mode, note: x.note, ts: ms(x.ts), by: x.member_id });
   const mExp = e => ({ id: e.id, tenantId: e.tenant_id, shopId: e.shop_id, ts: ms(e.ts), cat: e.category, amount: +e.amount, note: e.note, mode: e.mode, by: e.member_id });
@@ -205,6 +206,24 @@ const CloudAPI = (() => {
       S.creditPayments = [...cp, ...(S.creditPayments || [])]; S.loadedFrom = from;
     },
     // returns a one-time approval token (string) or null; the token is then passed instead of the PIN
+    // ---- excise: guarantee, daily parcha, stock udhaar ----
+    async guaranteeList(fy) { return ok(await client().from('guarantees').select('*').eq('tenant_id', SES.tenantId).eq('fy', fy)).map(r => ({ id: r.id, shopId: r.shop_id, fy: r.fy, head: r.head, year: +r.year_target, months: r.month_targets || {}, basis: r.basis })); },
+    async setGuarantee(shopId, fy, head, year, months, basis) { ok(await client().rpc('set_guarantee', { p_shop: shopId, p_fy: fy, p_head: head, p_year: +year || 0, p_months: months || {}, p_basis: basis })); },
+    async guaranteeProgress(shopId, fy) { return ok(await client().rpc('guarantee_progress', { p_shop: shopId || null, p_fy: fy })).map(r => ({ shopId: r.shop_id, head: r.head, mon: r.mon, purchase: +r.purchase, sale: +r.sale })); },
+    async parchaList(shopId, limit = 60) { return ok(await client().from('parchas').select('*').eq('shop_id', shopId).order('day', { ascending: false }).limit(limit)).map(mParcha); },
+    async submitParcha(shopId, lines, note) {
+      const r = ok(await client().rpc('submit_parcha', { p_shop: shopId, p_lines: lines.map(l => ({ product_id: l.pid, closing: l.closing })), p_note: note || '' }));
+      lines.forEach(l => { S.stock[shopId] = S.stock[shopId] || {}; S.stock[shopId][l.pid] = l.closing; });
+      if (r.sale_id) { const row = ok(await client().from('sales').select('*, sale_items(*)').eq('id', r.sale_id).maybeSingle()); if (row && !S.sales.some(x => x.id === row.id)) S.sales.push(mSale(row)); }
+      return mParcha(r);
+    },
+    async stockParties() { return ok(await client().from('stock_parties').select('*').eq('tenant_id', SES.tenantId).order('name')).map(r => ({ id: r.id, name: r.name, phone: r.phone, note: r.note })); },
+    async saveStockParty(f) { const r = ok(await client().rpc('stock_party_save', { p_id: f.id || null, p_name: f.name, p_phone: f.phone || '', p_note: f.note || '' })); return { id: r.id, name: r.name, phone: r.phone, note: r.note }; },
+    async stockLoans() { return ok(await client().from('stock_loans').select('*').eq('tenant_id', SES.tenantId).order('ts', { ascending: false }).limit(2000)).map(r => ({ id: r.id, shopId: r.shop_id, partyId: r.party_id, pid: r.product_id, qty: r.qty, kind: r.kind, note: r.note, by: r.member_id, ts: ms(r.ts) })); },
+    async addStockLoan(shopId, partyId, kind, lines, note) {
+      ok(await client().rpc('stock_loan_add', { p_shop: shopId, p_party: partyId, p_kind: kind, p_lines: lines.map(l => ({ product_id: l.pid, qty: l.q })), p_note: note || '' }));
+      const sg = ['borrow', 'return_in'].includes(kind) ? 1 : -1; lines.forEach(l => { S.stock[shopId] = S.stock[shopId] || {}; S.stock[shopId][l.pid] = (S.stock[shopId][l.pid] || 0) + sg * l.q; });
+    },
     // live open bills shared by everyone billing at a shop
     onOpenBills(cb) { obCb = cb; },
     async openBillsList(shopId) { return ok(await client().from('open_bills').select('*').eq('shop_id', shopId).order('no')).map(mOB); },

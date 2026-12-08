@@ -228,6 +228,57 @@ const DemoAPI = (() => {
     async signOut() { SES = null; S.me = null; try { sessionStorage.removeItem('mx_ses_demo'); } catch (e) { } },
     async load() { },
     async ensureRange() { },
+    // ---- excise: guarantee, daily parcha, stock udhaar (demo) ----
+    async guaranteeList(fy) { return (DB.guarantees || []).filter(g => g.tenantId === SES.tenantId && g.fy === fy).map(g => ({ ...g })); },
+    async setGuarantee(shopId, fy, head, year, months, basis) {
+      if (role() !== 'owner') throw new Error('Only the owner can set guarantee targets');
+      DB.guarantees = DB.guarantees || []; let g = DB.guarantees.find(x => x.shopId === shopId && x.fy === fy && x.head === head);
+      if (!g) { g = { id: uid('g'), tenantId: SES.tenantId, shopId, fy, head }; DB.guarantees.push(g); }
+      Object.assign(g, { year: +year || 0, months: months || {}, basis }); log('Guarantee target set', `${head} · FY ${fy}-${(fy + 1) % 100} · ₹${+year || 0}`); save();
+    },
+    async guaranteeProgress(shopId, fy) {
+      const t0 = new Date(fy, 3, 1).getTime(), t1 = new Date(fy + 1, 3, 1).getTime(), ids = shopId ? [shopId] : scope(), out = {};
+      const add = (sh, p, ts, k, v) => { const h = headOf(p); if (!h) return; const m = new Date(ts).toISOString().slice(0, 7), key = sh + h + m; (out[key] = out[key] || { shopId: sh, head: h, mon: m, purchase: 0, sale: 0 })[k] += v; };
+      DB.moves.filter(m => m.type === 'inward' && m.qty > 0 && ids.includes(m.shopId) && m.ts >= t0 && m.ts < t1).forEach(m => { const p = prodById(m.pid); if (p) add(m.shopId, p, m.ts, 'purchase', m.qty * p.cost); });
+      DB.sales.filter(s => s.status !== 'void' && ids.includes(s.shopId) && s.ts >= t0 && s.ts < t1).forEach(s => s.items.forEach(i => { const p = prodById(i.pid); if (p) add(s.shopId, p, s.ts, 'sale', i.qty * i.price); }));
+      return Object.values(out);
+    },
+    async parchaList(shopId) { return (DB.parchas || []).filter(p => p.shopId === shopId).sort((a, b) => b.day.localeCompare(a.day)).map(p => ({ ...p })); },
+    async submitParcha(shopId, lines, note) {
+      if (!['owner', 'manager'].includes(role())) throw new Error('Only the owner or a manager can submit the parcha');
+      DB.parchas = DB.parchas || []; const day = dk(Date.now()), t0 = sod(Date.now());
+      if (DB.parchas.some(p => p.shopId === shopId && p.day === day)) throw new Error("Today's parcha is already submitted for this shop");
+      const out = [], sold = []; let billed = 0, bott = 0;
+      lines.forEach(l => {
+        const p = prodById(l.pid), sys = stockOf(shopId, l.pid), mv = sum(DB.moves.filter(m => m.shopId === shopId && m.pid === l.pid && m.ts >= t0), m => m.qty);
+        const rcv = sum(DB.moves.filter(m => m.shopId === shopId && m.pid === l.pid && m.ts >= t0 && m.qty > 0 && ['inward', 'transfer'].includes(m.type)), m => m.qty);
+        const bil = sum(DB.sales.filter(s => s.shopId === shopId && s.status !== 'void' && s.ts >= t0), s => sum(s.items.filter(i => i.pid === l.pid), i => i.qty));
+        const diff = sys - l.closing;
+        if (diff > 0) sold.push({ pid: l.pid, qty: diff, m: 'parcha' });
+        if (diff < 0) { DB.stock[shopId][l.pid] = l.closing; DB.moves.push({ id: uid('m'), shopId, ts: Date.now(), pid: l.pid, qty: -diff, type: 'adjust', ref: 'Parcha ' + day + ': extra found', by: SES.userId }); }
+        billed += bil * p.mrp; bott += bil + Math.max(diff, 0);
+        if (bil || diff || sys || l.closing || rcv) out.push({ pid: l.pid, opening: sys - mv + bil, received: rcv, billed: bil, sold: Math.max(diff, 0), closing: l.closing, mrp: p.mrp, amount: (bil + Math.max(diff, 0)) * p.mrp });
+      });
+      let sale = null; if (sold.length) { sale = commit(shopId, SES.userId, sold, { mode: 'Cash' }); sale.src = 'parcha'; }
+      const par = sale ? sale.total : 0, exps = sum(DB.expenses.filter(e => e.shopId === shopId && e.ts >= t0), e => e.amount);
+      const r = { id: uid('pc'), shopId, day, lines: out, billed, parcha: par, total: billed + par, bottles: bott, expenses: exps, saleId: sale && sale.id, billNo: sale ? sale.no : '', note: note || '', by: SES.userId, ts: Date.now() };
+      DB.parchas.push(r); log('Parcha submitted', `${shopById(shopId).name} · ${day} · ₹${r.total}`); save(); return { ...r };
+    },
+    async stockParties() { return (DB.stockParties || []).filter(p => p.tenantId === SES.tenantId).sort((a, b) => a.name.localeCompare(b.name)); },
+    async saveStockParty(f) {
+      DB.stockParties = DB.stockParties || []; if (!(f.name || '').trim()) throw new Error('Enter the party name');
+      if (DB.stockParties.some(p => p.tenantId === SES.tenantId && p.name.toLowerCase() === f.name.trim().toLowerCase() && p.id !== f.id)) throw new Error('A party with this name already exists');
+      let p = f.id && DB.stockParties.find(x => x.id === f.id); if (!p) { p = { id: uid('sp'), tenantId: SES.tenantId }; DB.stockParties.push(p); }
+      Object.assign(p, { name: f.name.trim(), phone: f.phone || '', note: f.note || '' }); save(); return { ...p };
+    },
+    async stockLoans() { return (DB.stockLoans || []).filter(l => l.tenantId === SES.tenantId).sort((a, b) => b.ts - a.ts); },
+    async addStockLoan(shopId, partyId, kind, lines, note) {
+      const sg = ['borrow', 'return_in'].includes(kind) ? 1 : -1, pt = (DB.stockParties || []).find(p => p.id === partyId);
+      if (sg < 0) for (const l of lines) if (stockOf(shopId, l.pid) < l.q) throw new Error(`Only ${stockOf(shopId, l.pid)} of ${pname(prodById(l.pid))} in stock`);
+      DB.stockLoans = DB.stockLoans || [];
+      lines.forEach(l => { DB.stock[shopId][l.pid] = (DB.stock[shopId][l.pid] || 0) + sg * l.q; DB.moves.push({ id: uid('m'), shopId, ts: Date.now(), pid: l.pid, qty: sg * l.q, type: 'adjust', ref: 'Stock udhaar · ' + kind, party: pt.name, by: SES.userId }); DB.stockLoans.push({ id: uid('sl'), tenantId: SES.tenantId, shopId, partyId, pid: l.pid, qty: sg * l.q, kind, note: note || '', by: SES.userId, ts: Date.now() }); });
+      log('Stock udhaar', `${pt.name} · ${kind} · ${lines.length} items`); save();
+    },
     // live open bills (demo: shared between the logins on this browser)
     onOpenBills() { },
     async openBillsList(shopId) { return (DB._ob || []).filter(b => b.shopId === shopId).sort((a, b) => a.no - b.no).map(b => ({ ...b, data: JSON.parse(JSON.stringify(b.data)) })); },

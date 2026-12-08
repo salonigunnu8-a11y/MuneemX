@@ -54,6 +54,7 @@ VIEWS.dashboard = function () {
   $('#goinv').onclick = () => go('inventory');
   if ($('#dbaim')) $('#dbaim').onclick = () => go('aimanager');
   $('#goud').onclick = () => go('credit');
+  { const g4 = $('#view .grid.g4'); if (g4 && typeof guaranteeMini === 'function') { g4.insertAdjacentHTML('afterend', '<div id="dbg"></div>'); guaranteeMini($('#dbg')); } }
   if ($('#stockbar')) $('#stockbar').onclick = () => { go('inventory'); SUB = { tab: 'health' }; VIEWS.inventory(); };
   API.creditSummary().then(rows => { const p = rows.filter(r => r.due > 0.5); if ($('#udp')) { $('#udp').textContent = inr(sum(p, r => r.due)); $('#udn').textContent = p.length + ' ' + t('customers'); } }, () => { if ($('#udp')) $('#udp').textContent = '—'; });
   if (!window.Chart) return;

@@ -143,7 +143,7 @@ VIEWS.customers = function () {
      <div class="card kpi"><div class="l">Platinum · Gold · Silver</div><div class="v" style="font-size:20px">${cnt('Platinum')} · ${cnt('Gold')} · ${cnt('Silver')}</div><div class="s">Gold from ${inrK(+pol().tierGold || 25000)}, Platinum from ${inrK(+pol().tierPlat || 100000)} lifetime spend</div></div>
      <div class="card kpi"><div class="l">Average spend</div><div class="v">${inr(Math.round(P.length ? sum(P, c => c.spend) / P.length : 0))}</div><div class="s">per customer, lifetime</div></div>
      <div class="card kpi"><div class="l">Defaulters</div><div class="v" style="color:${P.some(c => c.flag === 'defaulter') ? 'var(--bad)' : 'inherit'}">${P.filter(c => c.flag === 'defaulter').length}</div><div class="s">${inr(Math.round(sum(P.filter(c => c.flag === 'defaulter'), c => Math.max(0, c.due))))} due</div></div></div>
-    <div class="card" style="margin-top:14px"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">${ic('star', 16)} Customers</h3><span class="sp"></span><input id="cuq" placeholder="Search name or mobile" value="${esc(SUB.q || '')}" style="max-width:220px">
+    <div class="card" style="margin-top:14px"><div class="row wrap" style="margin-bottom:12px"><h3 style="margin:0">${ic('star', 16)} Customers</h3><span class="sp"></span><button class="btn sm wa" id="cuwa">${ic('wa', 13)} ${t('WhatsApp message')}</button><input id="cuq" placeholder="Search name or mobile" value="${esc(SUB.q || '')}" style="max-width:220px">
      <div class="seg" style="flex-wrap:wrap">${[['all', 'All'], ['Platinum', 'Platinum'], ['Gold', 'Gold'], ['Silver', 'Silver'], ['repeat', 'Regulars'], ['due', 'Udhar due'], ['defaulter', 'Defaulters']].map(([k, l]) => `<button data-cf="${k}" class="${F === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="tbl"><table><tr><th>Customer</th><th>Tier</th><th class="r">Visits</th><th class="r">Total spend</th><th>Last visit</th><th>Favourite</th><th class="r">Udhar due</th><th></th></tr>
     ${list.map(c => { const f = c.fav && prodById(c.fav); return `<tr><td><div class="b">${esc(c.name || '—')}${c.flag === 'defaulter' ? ` <span class="badge bad">${t('Defaulter')}</span>` : ''}</div><div class="small mute mono">${esc(c.phone)}</div></td>
@@ -153,6 +153,7 @@ VIEWS.customers = function () {
     $('#cuq').oninput = e => { SUB.q = e.target.value; const pos = e.target.selectionStart; VIEWS.customers(); setTimeout(() => { const i = $('#cuq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 30); };
     $$('[data-cf]').forEach(b => b.onclick = () => { SUB.cf = b.dataset.cf; VIEWS.customers(); });
     $$('[data-cust]').forEach(b => b.onclick = () => customerProfileModal(all.find(c => c.id === b.dataset.cust)));
+    $('#cuwa').onclick = () => waBroadcastModal(P);
   }, e => { $('#view').innerHTML = `<div class="card flash bad">${esc(errText(e))}</div>`; });
 };
 let CUSTS = [];

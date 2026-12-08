@@ -15,7 +15,10 @@ const DAY = 864e5;
 const BIZ = 5 * 36e5; // business day runs 05:00 → 05:00
 const PACKS = ['Full', 'Half', 'Quarter', 'Pint', 'Can', 'Bottle', 'Nip', 'Pouch', 'Piece', 'Packet'];
 const PACK_ML = { Full: 750, Half: 375, Quarter: 180, Pint: 650, Can: 500, Bottle: 275, Nip: 90, Pouch: 200, Piece: 0, Packet: 0 };
-const LIQ_CATS = ['Whisky', 'Scotch', 'Rum', 'Vodka', 'Brandy', 'Gin', 'Beer', 'Wine', 'RTD', 'Desi liquor'];
+const LIQ_CATS = ['Whisky', 'Scotch', 'Rum', 'Vodka', 'Brandy', 'Gin', 'Beer', 'Wine', 'RTD', 'RML', 'Desi liquor'];
+// excise head for guarantees: IMFL + Beer / RML / CL (country liquor)
+const HEADS = [['IMFL_BEER', 'IMFL + Beer'], ['RML', 'RML'], ['CL', 'CL (Desi)']];
+const headOf = p => !p ? null : ['IMFL_BEER', 'RML', 'CL'].includes(p.head) ? p.head : OTHER_CATS.includes(p.category) ? null : /desi|country/i.test(p.category) ? 'CL' : /^rml|rajasthan made/i.test(p.category) ? 'RML' : 'IMFL_BEER';
 const OTHER_CATS = ['Water', 'Soda', 'Soft drink', 'Snacks', 'Ice', 'Disposables', 'Other'];
 const CATS = [...LIQ_CATS, ...OTHER_CATS];
 const isLiquor = p => !OTHER_CATS.includes(p && p.category);
@@ -50,6 +53,7 @@ const ICON = {
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   cloud: '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   book: '<path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M4 17a3 3 0 0 1 3-3h11M8 8h6"/>',
   wa: '<path d="M3.5 20.5l1.3-4.4A8.5 8.5 0 1 1 8 19.3z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1.2-1.6-2.1-1-1 .9c-1.3-.5-2.4-1.6-2.9-2.9l.9-1-1-2.1z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',

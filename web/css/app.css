@@ -322,3 +322,6 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .thsheet .lbl.th{width:50mm;height:25mm;box-sizing:border-box;border:0;border-radius:0;padding:1.2mm 2mm;overflow:hidden;page-break-after:always;break-after:page;display:flex;flex-direction:column;justify-content:center}
 .thsheet .lbl.th svg.c128{height:10mm}.thsheet .lbl.th .ln{font-size:9.5px}.thsheet .lbl.th .lp{font-size:8px;margin:0 0 1px}.thsheet .lbl.th .lc{font-size:9px;margin-top:1px}
 .bcl .pt td.bcc{width:62mm;text-align:center}.bcl .pt td.bcc svg.c128{width:52mm;height:11mm;display:block;margin:0 auto;color:#000}.bcl .pt td.bcc .lc{font-family:monospace;font-size:10px;letter-spacing:.06em}.bcl .pt tr{break-inside:avoid}
+/* progress bar (guarantee, customers) */
+.bar{height:8px;background:color-mix(in srgb,var(--mute) 18%,transparent);border-radius:99px;overflow:hidden;margin-top:6px}.bar>span{display:block;height:100%;background:var(--brand);border-radius:99px;transition:width .3s}
+.pctab input.pcin{padding:6px 8px}
