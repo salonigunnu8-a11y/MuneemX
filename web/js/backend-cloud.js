@@ -224,6 +224,27 @@ const CloudAPI = (() => {
       ok(await client().rpc('stock_loan_add', { p_shop: shopId, p_party: partyId, p_kind: kind, p_lines: lines.map(l => ({ product_id: l.pid, qty: l.q })), p_note: note || '' }));
       const sg = ['borrow', 'return_in'].includes(kind) ? 1 : -1; lines.forEach(l => { S.stock[shopId] = S.stock[shopId] || {}; S.stock[shopId][l.pid] = (S.stock[shopId][l.pid] || 0) + sg * l.q; });
     },
+    // ---- books: cash book, bank book, excise accounts, closing the books ----
+    async booksLoad() {
+      const tid = SES.tenantId, c = client();
+      const [op, le, tn] = await Promise.all([
+        c.from('book_openings').select('*').eq('tenant_id', tid).then(ok),
+        all(() => c.from('ledger_entries').select('*').eq('tenant_id', tid).order('day').order('ts')),
+        c.from('tenants').select('books_closed_until').eq('id', tid).maybeSingle().then(ok)]);
+      S.openings = op.map(r => ({ shopId: r.shop_id, account: r.account, amount: +r.amount, asOf: r.as_of }));
+      S.ledger = le.map(r => ({ id: r.id, shopId: r.shop_id, day: r.day, account: r.account, dir: r.dir, amount: +r.amount, kind: r.kind, pairId: r.pair_id, ref: r.ref, note: r.note, src: r.src, by: r.member_id, ts: ms(r.ts) }));
+      S.booksClosed = (tn && tn.books_closed_until) || null;
+    },
+    async ledgerAdd(f) { ok(await client().rpc('ledger_add', { p_shop: f.shopId, p_day: f.day, p_from: f.from || null, p_to: f.to || null, p_amount: +f.amount, p_kind: f.kind, p_ref: f.ref || '', p_note: f.note || '', p_src: f.src || 'manual' })); await this.booksLoad(); },
+    async ledgerDelete(id) { ok(await client().rpc('ledger_delete', { p_id: id })); await this.booksLoad(); },
+    async setOpening(shopId, account, amount, asOf) { ok(await client().rpc('set_book_opening', { p_shop: shopId, p_account: account, p_amount: +amount || 0, p_as_of: asOf })); await this.booksLoad(); },
+    async closeBooks(until) { ok(await client().rpc('close_books', { p_until: until || null })); S.booksClosed = until || null; },
+    async scanStatement(pages) {
+      const { data, error } = await client().functions.invoke('bank-statement', { body: { pages } });
+      if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
+      if (data && data.error) throw new Error(data.error);
+      return aiSpent(data);
+    },
     // live open bills shared by everyone billing at a shop
     onOpenBills(cb) { obCb = cb; },
     async openBillsList(shopId) { return ok(await client().from('open_bills').select('*').eq('shop_id', shopId).order('no')).map(mOB); },

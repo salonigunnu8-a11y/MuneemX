@@ -279,6 +279,24 @@ const DemoAPI = (() => {
       lines.forEach(l => { DB.stock[shopId][l.pid] = (DB.stock[shopId][l.pid] || 0) + sg * l.q; DB.moves.push({ id: uid('m'), shopId, ts: Date.now(), pid: l.pid, qty: sg * l.q, type: 'adjust', ref: 'Stock udhaar · ' + kind, party: pt.name, by: SES.userId }); DB.stockLoans.push({ id: uid('sl'), tenantId: SES.tenantId, shopId, partyId, pid: l.pid, qty: sg * l.q, kind, note: note || '', by: SES.userId, ts: Date.now() }); });
       log('Stock udhaar', `${pt.name} · ${kind} · ${lines.length} items`); save();
     },
+    // ---- books (demo) ----
+    async booksLoad() { const tn = SES.tenantId; S.openings = (DB._openings || []).filter(o => o.tenantId === tn); S.ledger = (DB._ledger || []).filter(l => l.tenantId === tn); S.booksClosed = (DB._bclosed || {})[tn] || null; },
+    async ledgerAdd(f) {
+      if (!['owner', 'manager'].includes(role())) throw new Error('Only the owner or a manager can post to the books');
+      if (!(+f.amount > 0)) throw new Error('Enter an amount'); if (!f.from && !f.to) throw new Error('Choose an account'); if (f.from && f.from === f.to) throw new Error('From and to cannot be the same account');
+      const cl = (DB._bclosed || {})[SES.tenantId]; if (cl && f.day <= cl) throw new Error('Books are closed up to ' + cl + ' — ask the owner to reopen them first');
+      if (String(f.src || '').startsWith('purchase:') && (DB._ledger || []).some(l => l.src === f.src)) throw new Error('This purchase is already posted');
+      DB._ledger = DB._ledger || []; const base = { tenantId: SES.tenantId, shopId: f.shopId, day: f.day, amount: +f.amount, kind: f.kind, ref: f.ref || '', note: f.note || '', src: f.src || 'manual', by: SES.userId, ts: Date.now() };
+      const a = f.from ? { ...base, id: uid('le'), account: f.from, dir: 'out' } : null, b = f.to ? { ...base, id: uid('le'), account: f.to, dir: 'in' } : null;
+      if (a && b) { a.pairId = b.id; b.pairId = a.id; } [a, b].filter(Boolean).forEach(x => DB._ledger.push(x)); save(); await this.booksLoad();
+    },
+    async ledgerDelete(id) { if (role() !== 'owner') throw new Error('Only the owner can delete a book entry'); const r = (DB._ledger || []).find(l => l.id === id); if (!r) return; DB._ledger = DB._ledger.filter(l => l.id !== id && l.id !== r.pairId); log('Book entry deleted', `${r.kind} · ${r.account} · ₹${r.amount}`); save(); await this.booksLoad(); },
+    async setOpening(shopId, account, amount, asOf) { if (role() !== 'owner') throw new Error('Only the owner can set opening balances'); DB._openings = (DB._openings || []).filter(o => !(o.shopId === shopId && o.account === account)); DB._openings.push({ tenantId: SES.tenantId, shopId, account, amount: +amount || 0, asOf }); save(); await this.booksLoad(); },
+    async closeBooks(until) { if (role() !== 'owner') throw new Error('Only the owner can close the books'); if (until && until >= dk(Date.now())) throw new Error('You can close the books only up to yesterday'); DB._bclosed = DB._bclosed || {}; DB._bclosed[SES.tenantId] = until || null; log(until ? 'Books closed' : 'Books reopened', until || 'all open'); save(); S.booksClosed = until || null; },
+    async scanStatement() {
+      const d = (k) => dk(Date.now() - k * DAY), up = sum(S.sales.filter(s => s.ts >= sod(Date.now() - DAY) && s.ts < sod(Date.now())), s => s.upi + s.card);
+      return { bank: 'Demo Bank', account: '4321', rows: [{ date: d(1), narration: 'UPI settlement', ref: '', debit: 0, credit: Math.round(up), balance: null }, { date: d(2), narration: 'NEFT RSBCL VAN', ref: 'N2349', debit: 45000, credit: 0, balance: null }, { date: d(3), narration: 'Bank charges', ref: '', debit: 236, credit: 0, balance: null }], note: 'Demo statement' };
+    },
     // live open bills (demo: shared between the logins on this browser)
     onOpenBills() { },
     async openBillsList(shopId) { return (DB._ob || []).filter(b => b.shopId === shopId).sort((a, b) => a.no - b.no).map(b => ({ ...b, data: JSON.parse(JSON.stringify(b.data)) })); },

@@ -18,6 +18,7 @@ const NAV = [
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
   { k: 'parcha', t: 'Daily Parcha', i: 'book', roles: ['owner', 'manager'] },
   { k: 'guarantee', t: 'Guarantee', i: 'target', roles: ['owner', 'manager'] },
+  { k: 'books', t: 'Accounts', i: 'bank', roles: ['owner', 'manager'] },
   { k: 'aimanager', t: 'AI Manager', i: 'spark', roles: ['owner', 'manager'], feat: 'ai' },
   { k: 'expenses', t: 'Expenses', i: 'wallet', roles: ['owner', 'manager'] },
   { k: 'staff', t: 'Staff & Salary', i: 'users', roles: ['owner', 'manager'] },
