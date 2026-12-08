@@ -5,6 +5,7 @@
 const MX_CONFIG = window.MX_CONFIG || {};
 const FORCE_DEMO = new URLSearchParams(location.search).has('demo') || lsGet('mx_force_demo', false);
 const API = (!FORCE_DEMO && MX_CONFIG.supabaseUrl && MX_CONFIG.supabaseAnonKey) ? CloudAPI : DemoAPI;
+if (typeof offInstall === 'function') offInstall(API);
 
 
 const NAV = [

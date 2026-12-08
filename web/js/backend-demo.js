@@ -313,7 +313,9 @@ const DemoAPI = (() => {
     },
     async openBillClose(id) { DB._ob = (DB._ob || []).filter(x => x.id !== id); save(); },
     async verifyApproval(shopId, approverId, pin) { return pinOk(approverId, pin, shopId); },
-    async lockSale(shopId, lines, pay, approval) {
+    async lockSale(shopId, lines, pay, approval, ref, offAt) {
+      if (ref) { const dup = DB.sales.find(x => x.ref === ref && !x.offline); if (dup) return dup; }
+      if (typeof OFF !== 'undefined' && OFF.sim) throw new TypeError('Failed to fetch');   // test hook: pretend the internet is down
       const P = pol();
       for (const l of lines) {
         if (P.stockLock && stockOf(shopId, l.pid) < l.qty) throw new Error('Stock lock: not enough ' + pname(prodById(l.pid)));
@@ -327,6 +329,7 @@ const DemoAPI = (() => {
       if (lines.some(l => l.m === 'ovr')) log('Bill with manual override', sale.no);
       if (sale.discount) log('Discount given', `${sale.no} · ₹${sale.discount} off ₹${sale.gross}`);
       if (sale.credit) log('Udhar bill', `${sale.no} · ₹${sale.credit} · ${pay.custName}`);
+      if (ref) sale.ref = ref; if (offAt && offAt < Date.now() - 30e3) sale.offlineAt = offAt;
       save(); return sale;
     },
     simulateSale() {

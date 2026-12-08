@@ -325,3 +325,7 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 /* progress bar (guarantee, customers) */
 .bar{height:8px;background:color-mix(in srgb,var(--mute) 18%,transparent);border-radius:99px;overflow:hidden;margin-top:6px}.bar>span{display:block;height:100%;background:var(--brand);border-radius:99px;transition:width .3s}
 .pctab input.pcin{padding:6px 8px}
+/* offline billing bar */
+.offbar{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:99px;border:0;font:600 13px/1 inherit;font-family:inherit;color:#fff;background:#b45309;box-shadow:0 6px 20px rgba(0,0,0,.2);cursor:pointer}
+.offbar.bad{background:var(--bad)}
+.flash.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
