@@ -355,3 +355,12 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
  table.mt td input,table.mt td select{max-width:55%}
  table.mt tr:has(td.b:first-child):last-child{background:color-mix(in srgb,var(--brand) 6%,transparent)}
 }
+/* phones: card headings wrap their buttons onto the next line; the first cell of a card shows name and pack stacked */
+@media (max-width:760px){
+ .card h3{flex-wrap:wrap;row-gap:8px}
+ .card h3>.sp{flex-basis:100%;height:0}
+ table.mt td:first-child{display:block}
+ table.mt td:first-child>*{max-width:100%}
+ .content,#view{min-width:0;max-width:100%}
+ #view{overflow-x:clip}
+}
