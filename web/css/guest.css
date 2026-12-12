@@ -1,0 +1,36 @@
+/* MuneemX Bar — guest page (phone first) */
+body.guest{background:var(--bg);margin:0;min-height:100vh}
+.gload,.gerr{min-height:80vh;display:grid;place-items:center;text-align:center;padding:30px}
+.ghead{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--brand);color:#fff;position:sticky;top:0;z-index:5}
+.glogo{width:42px;height:42px;border-radius:12px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-weight:800}
+.gname{font-weight:800;font-size:17px}.gsub{font-size:13px;opacity:.9}
+.gbanner{background:#fef3c7;color:#92400e;padding:9px 16px;font-size:13px}
+.gtabs{display:flex;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:70px;z-index:4}
+.gtabs a{flex:1;text-align:center;padding:12px 4px;font-weight:600;font-size:14px;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent}
+.gtabs a.on{color:var(--brand);border-color:var(--brand)}
+.gmain{padding:12px 14px 90px;max-width:640px;margin:0 auto}
+.gwel{margin:4px 0 10px;color:var(--mute);font-size:14px}
+.gsearch{margin-bottom:10px}
+.gkinds{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.gkinds::-webkit-scrollbar{display:none}
+.gkinds button{white-space:nowrap;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:7px 12px;font:600 13px inherit;font-family:inherit;color:var(--ink)}
+.gkinds button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.gcat{margin:16px 0 6px;font-size:14px;color:var(--mute)}
+.gitem{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px}
+.gi{flex:1;min-width:0}.gin{font-weight:700;font-size:15px;display:flex;gap:6px;align-items:center}.gnote{font-size:12px;color:var(--mute)}
+.gpr{margin-top:4px;font-size:14px}.gpr s{color:var(--mute)}.goff{background:#dcfce7;color:#166534;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700}
+.gadd{border:1.5px solid var(--brand);color:var(--brand);background:var(--card);border-radius:10px;padding:8px 16px;font:800 13px inherit;font-family:inherit}
+.gqty{display:flex;align-items:center;gap:10px;background:var(--brand);color:#fff;border-radius:10px;padding:4px}
+.gqty button{background:none;border:0;color:#fff;font-size:20px;width:30px;height:30px;font-family:inherit}
+.gcartbar{position:fixed;left:12px;right:12px;bottom:64px;z-index:8;display:flex;justify-content:space-between;align-items:center;background:var(--brand);color:#fff;border:0;border-radius:14px;padding:15px 18px;font:600 15px inherit;font-family:inherit;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:616px;margin:0 auto}
+.gcall{position:fixed;left:0;right:0;bottom:0;z-index:7;display:flex;gap:8px;padding:10px 12px;background:var(--card);border-top:1px solid var(--line)}
+.gcall:empty{display:none}
+.gcall button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:11px;font:600 14px inherit;font-family:inherit;color:var(--ink)}
+.gord,.gcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.gord.ready{border-color:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 25%,transparent)}
+.gcard h3{margin:0 0 8px;font-size:15px}
+.gsteps{display:flex;margin:10px 0}.gsteps div{flex:1;text-align:center;font-size:11px;color:var(--mute);position:relative}
+.gsteps i{display:block;width:14px;height:14px;border-radius:50%;background:var(--line);margin:0 auto 4px;position:relative;z-index:1}
+.gsteps div:not(:first-child)::before{content:'';position:absolute;top:6px;right:50%;width:100%;height:2px;background:var(--line)}
+.gsteps div.on{color:var(--ink);font-weight:700}.gsteps div.on i,.gsteps div.on::before{background:var(--brand)!important}
+.gempty{text-align:center;padding:40px 10px;font-size:40px}.gempty p,.gempty h2{font-size:15px}
+.gstar{background:none;border:0;font-size:28px;color:var(--line);padding:0 2px;cursor:pointer}.gstar.on{color:#f59e0b}

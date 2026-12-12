@@ -1,0 +1,327 @@
+/* =========================================================
+   MuneemX — Bar module data layer
+   CloudAPI: Supabase tables + functions (migration 022).  DemoAPI: the same rules in the browser.
+   Shape used by the screens (BAR):
+     { cfg, tables[], items[], offers[], sessions[], orders[] (with items[]), payments[], calls[], hk[], openMl{}, reviews[] }
+   ========================================================= */
+'use strict';
+const hasMod = m => { const t = tenant(); return !!t && (t.modules || ['shop']).includes(m); };
+const BAR_LIQ = k => k === 'peg' || k === 'bottle';
+// offer running now (same rule as the server's _bar_offer)
+function barOfferNow(offers, shopId, kind, at = Date.now()) {
+  const d = new Date(at), day = d.getDay(), hm = d.toTimeString().slice(0, 5), ymd = dk(at + BIZ);
+  return (offers || []).filter(o => o.active && (!o.shopId || o.shopId === shopId) && (o.applies === 'all' || o.applies === kind || (o.applies === 'liquor' && BAR_LIQ(kind)))
+    && (o.days || []).includes(day) && (!o.dateFrom || ymd >= o.dateFrom) && (!o.dateTo || ymd <= o.dateTo)
+    && (o.start <= o.end ? hm >= o.start && hm < o.end : hm >= o.start || hm < o.end)).sort((a, b) => b.pct - a.pct)[0] || null;
+}
+function barTotals(sess, orders, payments, cfg) {
+  const its = [].concat(...orders.filter(o => o.sessionId === sess.id && o.status !== 'cancelled').map(o => o.items));
+  const liq = sum(its.filter(i => BAR_LIQ(i.kind)), i => i.qty * i.price), fd = sum(its.filter(i => !BAR_LIQ(i.kind)), i => i.qty * i.price);
+  const disc = Math.min(sess.discount || 0, liq + fd), sub = liq + fd - disc, c = cfg || {};
+  const sv = Math.round(sub * (+c.service_pct || 0)) / 100;
+  const tx = Math.round((Math.max(liq - Math.min(disc, liq), 0) * (+c.liquor_tax_pct || 0) + Math.max(fd - Math.max(disc - liq, 0), 0) * (+c.food_tax_pct || 0))) / 100;
+  const paid = sum(payments.filter(p => p.sessionId === sess.id && p.status === 'confirmed'), p => p.amount);
+  return { liquor: liq, food: fd, discount: disc, service: sv, tax: tx, total: Math.round(sub + sv + tx), paid };
+}
+
+/* ---------------- cloud ---------------- */
+(function () {
+  if (typeof CloudAPI === 'undefined') return;
+  const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; };
+  const rpc = async (fn, args) => ok(await CloudAPI._client().rpc(fn, args));
+  const ms = v => v ? Date.parse(v) : null;
+  const mT = r => ({ id: r.id, shopId: r.shop_id, name: r.name, seats: r.seats, area: r.area, token: r.token, status: r.status, waiterId: r.waiter_id, sort: r.sort });
+  const mI = r => ({ id: r.id, shopId: r.shop_id, kind: r.kind, name: r.name, category: r.category, pid: r.product_id, ml: r.ml, price: +r.price, veg: r.veg, available: r.available, stock: r.stock, note: r.note, sort: r.sort });
+  const mO = r => ({ id: r.id, shopId: r.shop_id, name: r.name, kind: r.kind, applies: r.applies, pct: +r.pct, days: r.days || [], start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), dateFrom: r.date_from, dateTo: r.date_to, banner: r.banner, active: r.active });
+  const mS = r => ({ id: r.id, shopId: r.shop_id, tableId: r.table_id, status: r.status, guests: r.guests, waiterId: r.waiter_id, liquor: +r.liquor, food: +r.food, discount: +r.discount, service: +r.service, tax: +r.tax, total: +r.total, paid: +r.paid, splitN: r.split_n, openedAt: ms(r.opened_at), closedAt: ms(r.closed_at) });
+  const mOr = r => ({ id: r.id, sessionId: r.session_id, tableId: r.table_id, no: r.no, status: r.status, source: r.source, guestName: r.guest_name, note: r.note, by: r.member_id, at: ms(r.created_at), upd: ms(r.updated_at),
+    items: (r.bar_order_items || []).map(i => ({ itemId: i.item_id, kind: i.kind, name: i.name, pid: i.product_id, ml: i.ml, qty: i.qty, base: +i.base_price, price: +i.price, offer: i.offer })) });
+  const mP = r => ({ id: r.id, sessionId: r.session_id, amount: +r.amount, mode: r.mode, payer: r.payer, ref: r.ref, status: r.status, by: r.member_id, at: ms(r.created_at) });
+  const mR = r => ({ id: r.id, sessionId: r.session_id, table: r.table_name, rating: r.rating, food: r.food, service: r.service, ambience: r.ambience, comment: r.comment, name: r.name, at: ms(r.created_at) });
+  const mK = r => ({ id: r.id, shopId: r.shop_id, title: r.title, area: r.area, tableId: r.table_id, repeat: r.repeat, status: r.status, assigned: r.assigned_to, day: r.day, doneAt: ms(r.done_at), doneBy: r.done_by, note: r.note, at: ms(r.created_at) });
+  async function sessionsWith(build) {
+    const rows = ok(await build('*, bar_orders(*, bar_order_items(*)), bar_payments(*)'));
+    const sessions = rows.map(mS), orders = [], payments = [];
+    rows.forEach(r => { (r.bar_orders || []).forEach(o => orders.push(mOr(o))); (r.bar_payments || []).forEach(p => payments.push(mP(p))); });
+    return { sessions, orders: orders.sort((a, b) => a.at - b.at), payments };
+  }
+  let barCh = null;
+  Object.assign(CloudAPI, {
+    async barLoad(shopId) {
+      const cl = CloudAPI._client(), tid = SES.tenantId, since = new Date(Date.now() - 30 * 3600e3).toISOString(), day0 = dk(Date.now() - DAY);
+      const [shop, tables, items, offers, live, calls, hk, ml, reviews] = await Promise.all([
+        cl.from('shops').select('bar').eq('id', shopId).maybeSingle().then(ok),
+        cl.from('bar_tables').select('*').eq('shop_id', shopId).eq('active', true).order('sort').order('name').then(ok),
+        cl.from('bar_items').select('*').eq('tenant_id', tid).order('sort').order('name').then(ok),
+        cl.from('bar_offers').select('*').eq('tenant_id', tid).order('created_at').then(ok),
+        sessionsWith(sel => cl.from('bar_sessions').select(sel).eq('shop_id', shopId).or(`status.in.(open,bill),closed_at.gte.${since}`).order('opened_at')),
+        cl.from('bar_calls').select('*').eq('shop_id', shopId).eq('done', false).order('created_at').then(ok),
+        cl.from('hk_tasks').select('*').eq('shop_id', shopId).gte('day', day0).order('created_at').then(ok),
+        cl.from('bar_open_ml').select('*').eq('shop_id', shopId).then(ok),
+        cl.from('bar_reviews').select('*').eq('shop_id', shopId).order('created_at', { ascending: false }).limit(300).then(ok)]);
+      const openMl = {}; ml.forEach(r => openMl[r.product_id] = r.ml);
+      return { shopId, cfg: (shop && shop.bar) || {}, tables: tables.map(mT), items: items.filter(i => !i.shop_id || i.shop_id === shopId).map(mI), offers: offers.map(mO), ...live,
+        calls: calls.map(r => ({ id: r.id, tableId: r.table_id, kind: r.kind, at: ms(r.created_at) })), hk: hk.map(mK), openMl, reviews: reviews.map(mR) };
+    },
+    async barHistory(shopId, from, to) {
+      const cl = CloudAPI._client(), a = new Date(d0of(from)).toISOString(), b = new Date(d0of(to) + DAY).toISOString();
+      return sessionsWith(sel => cl.from('bar_sessions').select(sel).eq('shop_id', shopId).gte('opened_at', a).lt('opened_at', b).order('opened_at'));
+    },
+    barSubscribe(shopId, cb) {
+      const cl = CloudAPI._client(); if (barCh) { try { cl.removeChannel(barCh); } catch (e) { } barCh = null; }
+      if (!shopId) return;
+      let tm = null; const fire = () => { clearTimeout(tm); tm = setTimeout(cb, 350); };
+      barCh = cl.channel('bar-' + shopId);
+      ['bar_orders', 'bar_tables', 'bar_sessions', 'bar_calls', 'bar_payments'].forEach(t => barCh.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: `shop_id=eq.${shopId}` }, fire));
+      barCh.subscribe();
+    },
+    barSaveSettings: (shopId, cfg) => rpc('bar_save_settings', { p_shop: shopId, p_cfg: cfg }),
+    barTableSave: f => rpc('bar_table_save', { p_id: f.id || null, p_shop: f.shopId, p_name: f.name, p_seats: +f.seats || 4, p_area: f.area || '', p_sort: +f.sort || 0 }),
+    barTableAdmin: (id, action) => rpc('bar_table_admin', { p_id: id, p_action: action }),
+    barItemSave: f => rpc('bar_item_save', { p: { id: f.id || '', shop_id: f.shopId || '', kind: f.kind, name: f.name, category: f.category || '', product_id: f.pid || '', ml: f.ml || '', price: +f.price, veg: f.veg !== false, available: f.available !== false, stock: f.stock === '' || f.stock == null ? '' : +f.stock, note: f.note || '', sort: +f.sort || 0 } }),
+    barItemDelete: id => rpc('bar_item_delete', { p_id: id }),
+    barOfferSave: f => rpc('bar_offer_save', { p: { id: f.id || '', shop_id: f.shopId || '', name: f.name, kind: f.kind, applies: f.applies, pct: +f.pct, days: f.days, start_time: f.start, end_time: f.end, date_from: f.dateFrom || '', date_to: f.dateTo || '', banner: f.banner || '', active: f.active !== false } }),
+    barOfferDelete: id => rpc('bar_offer_delete', { p_id: id }),
+    barStaffOrder: (tableId, items, note) => rpc('bar_staff_order', { p_table: tableId, p_items: items.map(i => ({ item_id: i.id, qty: i.qty })), p_note: note || '' }),
+    barOrderMove: (id, status) => rpc('bar_order_move', { p_order: id, p_status: status }),
+    barAssignWaiter: (tableId, memberId) => rpc('bar_assign_waiter', { p_table: tableId, p_member: memberId || null }),
+    barSession: (id, action, value) => rpc('bar_session_action', { p_session: id, p_action: action, p_value: value == null ? null : +value }),
+    barPayment: (sessionId, paymentId, action, f = {}) => rpc('bar_payment', { p_session: sessionId || null, p_payment: paymentId || null, p_action: action, p_amount: f.amount == null ? null : +f.amount, p_mode: f.mode || 'Cash', p_payer: f.payer || '', p_ref: f.ref || '' }),
+    barCallDone: id => rpc('bar_call_done', { p_call: id }),
+    hkSave: f => rpc('hk_task_save', { p_id: f.id || null, p_shop: f.shopId, p_title: f.title, p_area: f.area || '', p_table: f.tableId || null, p_repeat: f.repeat || 'once', p_assigned: f.assigned || null, p_note: f.note || '' }),
+    hkAction: (id, action) => rpc('hk_task_action', { p_id: id, p_action: action }),
+    async adminModules() { const r = ok(await CloudAPI._client().from('tenants').select('id, modules')); const m = {}; r.forEach(x => m[x.id] = x.modules || ['shop']); return m; },
+    adminSetModules: (tenantId, mods) => rpc('admin_set_modules', { p_tenant: tenantId, p_modules: mods }),
+    // guests (anon key; the table token is the key)
+    barGuestView: token => rpc('bar_guest_view', { p_token: token }),
+    barGuestOrder: (token, items, name, note) => rpc('bar_guest_order', { p_token: token, p_items: items.map(i => ({ item_id: i.id, qty: i.qty })), p_name: name || '', p_note: note || '' }),
+    barGuestCall: (token, kind) => rpc('bar_guest_call', { p_token: token, p_kind: kind }),
+    barGuestSplit: (token, n) => rpc('bar_guest_split', { p_token: token, p_n: n }),
+    barGuestPay: (token, amount, payer, ref) => rpc('bar_guest_pay', { p_token: token, p_amount: +amount, p_payer: payer || '', p_ref: ref || '' }),
+    barGuestReview: (token, f) => rpc('bar_guest_review', { p_token: token, p_rating: f.rating, p_food: f.food || 0, p_service: f.service || 0, p_ambience: f.ambience || 0, p_comment: f.comment || '', p_name: f.name || '' })
+  });
+})();
+
+/* ---------------- demo (same rules, in this browser) ---------------- */
+(function () {
+  if (typeof DemoAPI === 'undefined') return;
+  let _fresh = 0;
+  // the guest page and the staff console may be two tabs of the same browser: take the latest bar data saved by either
+  const db = () => {
+    const D = DemoAPI._db();
+    if (Date.now() - _fresh > 400) { _fresh = Date.now(); try { const st = lsGet(DEMO_KEY, null); if (st && st._bar && (!D._bar || (st._bar.rev || 0) > (D._bar.rev || 0))) D._bar = st._bar; } catch (e) { } }
+    D._bar = D._bar || { tables: [], items: [], offers: [], sessions: [], orders: [], payments: [], reviews: [], calls: [], hk: [], openMl: {}, cfg: {}, rev: 0 }; return D._bar;
+  };
+  const save = () => { const B = DemoAPI._db()._bar; if (B) B.rev = Date.now(); _fresh = Date.now(); DemoAPI._save(); }, log = (a, b) => DemoAPI._log(a, b);
+  const me = () => (DemoAPI._db().users || []).find(u => u.id === SES.userId) || { id: 'u0', role: 'owner', name: 'Owner' };
+  const staff = (roles = ['owner', 'manager', 'waiter']) => { if (!hasMod('bar')) throw new Error('Bar module is not active for this workspace'); const m = me(); if (!roles.includes(m.role) && !(SES.imp)) throw new Error('Not allowed for your role'); return m; };
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const tok = () => Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2, '0')).join('');
+  const shopCfg = shopId => (db().cfg[shopId] || {});
+  function totals(s) { const B = db(); Object.assign(s, barTotals(s, B.orders, B.payments, shopCfg(s.shopId))); return s; }
+  function stockMove(o, sg) {
+    const D = DemoAPI._db(), B = db();
+    o.items.forEach(i => {
+      if (i.kind === 'bottle' && i.pid) {
+        if (sg > 0 && stockOf(o.shopId, i.pid) < i.qty) throw new Error(`Not enough stock of ${i.name} (${stockOf(o.shopId, i.pid)} left)`);
+        D.stock[o.shopId][i.pid] = (D.stock[o.shopId][i.pid] || 0) - sg * i.qty;
+      } else if (i.kind === 'peg' && i.pid) {
+        const need = i.qty * (i.ml || 30), sz = (prodById(i.pid) || {}).sizeMl || 750, key = o.shopId + '|' + i.pid; let open = B.openMl[key] || 0;
+        if (sg > 0) {
+          if (open < need) { const bt = Math.ceil((need - open) / sz); if (stockOf(o.shopId, i.pid) < bt) throw new Error(`Not enough stock of ${i.name} for ${need} ml (open bottle ${open} ml)`); D.stock[o.shopId][i.pid] -= bt; open += bt * sz; }
+          B.openMl[key] = open - need;
+        } else B.openMl[key] = open + need;
+      } else if (i.itemId) {
+        const it = B.items.find(x => x.id === i.itemId); if (it && it.stock != null) { it.stock = Math.max(0, it.stock - sg * i.qty); if (sg > 0 && it.stock === 0) it.available = false; }
+      }
+    });
+  }
+  function newOrder(tb, items, source, name, note, by) {
+    const B = db(); if (!items.length) throw new Error('Add something to the order');
+    let s = B.sessions.find(x => x.tableId === tb.id && ['open', 'bill'].includes(x.status));
+    if (!s) { s = { id: uid('bs'), tenantId: tb.tenantId, shopId: tb.shopId, tableId: tb.id, status: 'open', guests: 0, waiterId: tb.waiterId || null, discount: 0, splitN: 1, openedAt: Date.now(), closedAt: null }; B.sessions.push(s); tb.status = 'occupied'; }
+    else if (s.status === 'bill') { s.status = 'open'; tb.status = 'occupied'; }
+    const no = Math.max(0, ...B.orders.filter(o => o.shopId === tb.shopId && o.at > Date.now() - 20 * 3600e3).map(o => o.no)) + 1;
+    const o = { id: uid('bo'), shopId: tb.shopId, sessionId: s.id, tableId: tb.id, no, status: 'new', source, guestName: (name || '').slice(0, 40), note: (note || '').slice(0, 200), by: by || null, at: Date.now(), upd: Date.now(), items: [] };
+    items.forEach(l => {
+      const it = B.items.find(x => x.id === l.id); if (!it) throw new Error('Menu item not found');
+      if (!it.available) throw new Error(it.name + ' is not available right now');
+      if (it.stock != null && it.stock < l.qty) throw new Error(`Only ${it.stock} of ${it.name} left`);
+      const off = barOfferNow(B.offers.filter(x => x.tenantId === tb.tenantId), tb.shopId, it.kind);
+      o.items.push({ itemId: it.id, kind: it.kind, name: it.name, pid: it.pid || null, ml: it.ml || null, qty: l.qty, base: it.price, price: off ? Math.round(it.price * (100 - off.pct)) / 100 : it.price, offer: off ? off.name : '' });
+    });
+    B.orders.push(o); totals(s); return o;
+  }
+  const tbl = id => db().tables.find(t => t.id === id);
+  const forTenant = (arr) => arr.filter(x => x.tenantId === SES.tenantId);
+  Object.assign(DemoAPI, {
+    async barLoad(shopId) {
+      const B = db(), since = Date.now() - 30 * 3600e3, sess = B.sessions.filter(s => s.shopId === shopId && (['open', 'bill'].includes(s.status) || (s.closedAt || 0) >= since));
+      const ids = new Set(sess.map(s => s.id)), openMl = {}; Object.entries(B.openMl).forEach(([k, v]) => { const [sh, pid] = k.split('|'); if (sh === shopId) openMl[pid] = v; });
+      sess.forEach(totals);
+      return clone({ shopId, cfg: shopCfg(shopId), tables: B.tables.filter(t => t.shopId === shopId && t.active !== false).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, undefined, { numeric: true })),
+        items: forTenant(B.items).filter(i => !i.shopId || i.shopId === shopId), offers: forTenant(B.offers), sessions: sess, orders: B.orders.filter(o => ids.has(o.sessionId)), payments: B.payments.filter(p => ids.has(p.sessionId)),
+        calls: B.calls.filter(c => c.shopId === shopId && !c.done), hk: B.hk.filter(k => k.shopId === shopId && k.day >= dk(Date.now() - DAY)), openMl, reviews: B.reviews.filter(r => r.shopId === shopId).sort((a, b) => b.at - a.at) });
+    },
+    async barHistory(shopId, from, to) {
+      const B = db(), a = d0of(from), b = d0of(to) + DAY, sess = B.sessions.filter(s => s.shopId === shopId && s.openedAt >= a && s.openedAt < b), ids = new Set(sess.map(s => s.id));
+      return clone({ sessions: sess, orders: B.orders.filter(o => ids.has(o.sessionId)), payments: B.payments.filter(p => ids.has(p.sessionId)) });
+    },
+    barSubscribe() { },
+    async barSaveSettings(shopId, cfg) { staff(['owner', 'manager']); db().cfg[shopId] = cfg || {}; save(); },
+    async barTableSave(f) {
+      staff(['owner', 'manager']); const B = db(); if (!(f.name || '').trim()) throw new Error('Enter the table name');
+      if (B.tables.some(t => t.shopId === f.shopId && t.active !== false && t.name.toLowerCase() === f.name.trim().toLowerCase() && t.id !== f.id)) throw new Error('A table with this name already exists');
+      let t = f.id && tbl(f.id); if (!t) { t = { id: uid('tb'), tenantId: SES.tenantId, shopId: f.shopId, token: tok(), status: 'free', waiterId: null, active: true }; B.tables.push(t); }
+      Object.assign(t, { name: f.name.trim(), seats: +f.seats || 4, area: f.area || '', sort: +f.sort || 0 }); save(); return t.id;
+    },
+    async barTableAdmin(id, action) {
+      staff(['owner', 'manager']); const t = tbl(id); if (!t) throw new Error('Table not found');
+      if (action === 'new_qr') t.token = tok();
+      else if (action === 'remove') { if (db().sessions.some(s => s.tableId === id && ['open', 'bill'].includes(s.status))) throw new Error('Close the open bill on this table first'); t.active = false; }
+      save();
+    },
+    async barItemSave(f) {
+      staff(['owner', 'manager']); const B = db(); if (!(f.name || '').trim()) throw new Error('Enter the item name');
+      if (BAR_LIQ(f.kind) && !f.pid) throw new Error('Choose the liquor brand');
+      let it = f.id && B.items.find(x => x.id === f.id); if (!it) { it = { id: uid('bi'), tenantId: SES.tenantId }; B.items.push(it); }
+      Object.assign(it, { shopId: f.shopId || null, kind: f.kind, name: f.name.trim(), category: f.category || '', pid: f.pid || null, ml: f.ml ? +f.ml : null, price: +f.price || 0, veg: f.veg !== false, available: f.available !== false, stock: f.stock === '' || f.stock == null ? null : +f.stock, note: f.note || '', sort: +f.sort || 0 });
+      save(); return it.id;
+    },
+    async barItemDelete(id) { staff(['owner', 'manager']); const B = db(); B.items = B.items.filter(x => x.id !== id); save(); },
+    async barOfferSave(f) {
+      staff(['owner', 'manager']); const B = db(); if (!(f.name || '').trim()) throw new Error('Enter the offer name'); if (!(+f.pct > 0 && +f.pct <= 90)) throw new Error('Offer must be 1–90 % off');
+      let o = f.id && B.offers.find(x => x.id === f.id); if (!o) { o = { id: uid('of'), tenantId: SES.tenantId }; B.offers.push(o); }
+      Object.assign(o, { shopId: f.shopId || null, name: f.name.trim(), kind: f.kind || 'happy_hour', applies: f.applies || 'liquor', pct: +f.pct, days: f.days && f.days.length ? f.days.map(Number) : [0, 1, 2, 3, 4, 5, 6], start: f.start, end: f.end, dateFrom: f.dateFrom || null, dateTo: f.dateTo || null, banner: f.banner || '', active: f.active !== false });
+      save(); return o.id;
+    },
+    async barOfferDelete(id) { staff(['owner', 'manager']); const B = db(); B.offers = B.offers.filter(x => x.id !== id); save(); },
+    async barStaffOrder(tableId, items, note) {
+      const m = staff(), t = tbl(tableId); if (!t) throw new Error('Table not found');
+      const o = newOrder(t, items, 'staff', m.name, note, m.id);
+      try { stockMove(o, 1); } catch (e) { const B = db(); B.orders = B.orders.filter(x => x.id !== o.id); totals(B.sessions.find(s => s.id === o.sessionId)); throw e; }
+      o.status = 'accepted'; if (!t.waiterId && m.role === 'waiter') t.waiterId = m.id; save(); return o.no;
+    },
+    async barOrderMove(id, status) {
+      const m = staff(), B = db(), o = B.orders.find(x => x.id === id); if (!o) throw new Error('Order not found');
+      if (['served', 'cancelled'].includes(o.status) && status !== 'cancelled') throw new Error('This order is already ' + o.status);
+      if (status === 'cancelled') { if (o.status === 'cancelled') return; if (o.status !== 'new' && m.role === 'waiter') throw new Error('Only the manager can cancel an order the bar has started'); if (o.status !== 'new') stockMove(o, -1); log('Bar order cancelled', 'Order #' + o.no); }
+      else if (o.status === 'new') stockMove(o, 1);
+      o.status = status; o.by = m.id; o.upd = Date.now(); totals(B.sessions.find(s => s.id === o.sessionId)); save();
+    },
+    async barAssignWaiter(tableId, memberId) { staff(['owner', 'manager']); const t = tbl(tableId); t.waiterId = memberId || null; db().sessions.filter(s => s.tableId === tableId && ['open', 'bill'].includes(s.status)).forEach(s => s.waiterId = memberId || null); save(); },
+    async barSession(id, action, value) {
+      const m = staff(), B = db(), s = B.sessions.find(x => x.id === id); if (!s) throw new Error('Bill not found'); const t = tbl(s.tableId);
+      if (action === 'bill') { if (s.status === 'open') { s.status = 'bill'; t.status = 'bill'; } }
+      else if (action === 'reopen') { if (s.status === 'bill') { s.status = 'open'; t.status = 'occupied'; } }
+      else if (action === 'discount') { if (!['owner', 'manager'].includes(m.role)) throw new Error('Only the manager can give a discount'); s.discount = Math.max(0, +value || 0); log('Bar discount', '₹' + s.discount); }
+      else if (action === 'split') s.splitN = Math.max(1, Math.min(30, Math.round(+value || 1)));
+      else if (action === 'guests') s.guests = Math.max(0, Math.min(99, Math.round(+value || 0)));
+      else if (action === 'close') {
+        if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is already closed'); totals(s);
+        if (B.orders.some(o => o.sessionId === s.id && ['new', 'accepted', 'ready'].includes(o.status))) throw new Error('Some orders are not served yet — serve or cancel them first');
+        if (s.paid + 0.5 < s.total && !['owner', 'manager'].includes(m.role)) throw new Error(`Only ₹${s.paid} of ₹${s.total} is paid`);
+        s.status = s.total === 0 && s.paid === 0 ? 'void' : 'paid'; s.closedAt = Date.now(); s.closedBy = m.id; t.status = 'cleaning';
+        B.hk.push({ id: uid('hk'), tenantId: SES.tenantId, shopId: s.shopId, title: 'Clean ' + t.name, area: t.area, tableId: t.id, repeat: 'once', status: 'pending', assigned: null, day: dk(Date.now()), note: '', at: Date.now() });
+        B.calls.filter(c => c.tableId === t.id).forEach(c => c.done = true);
+        if (s.paid + 0.5 < s.total) log('Bar bill closed short', `₹${s.paid} of ₹${s.total}`);
+      } else throw new Error('Unknown action');
+      totals(s); save(); return clone(s);
+    },
+    async barPayment(sessionId, paymentId, action, f = {}) {
+      const m = staff(), B = db(), p = paymentId && B.payments.find(x => x.id === paymentId), s = B.sessions.find(x => x.id === (p ? p.sessionId : sessionId)); if (!s) throw new Error('Bill not found');
+      if (action === 'add') { if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is closed'); if (!(+f.amount > 0)) throw new Error('Enter the amount'); B.payments.push({ id: uid('bp'), sessionId: s.id, amount: Math.round(+f.amount * 100) / 100, mode: f.mode || 'Cash', payer: (f.payer || '').slice(0, 40), ref: f.ref || '', status: 'confirmed', by: m.id, at: Date.now() }); }
+      else if (action === 'confirm' || action === 'reject') { if (p && p.status === 'claimed') { p.status = action === 'confirm' ? 'confirmed' : 'rejected'; p.by = m.id; } }
+      else if (action === 'delete') { if (!['owner', 'manager'].includes(m.role)) throw new Error('Only the manager can remove a payment'); B.payments = B.payments.filter(x => x.id !== paymentId); }
+      totals(s); save();
+    },
+    async barCallDone(id) { staff(); const c = db().calls.find(x => x.id === id); if (c) c.done = true; save(); },
+    async hkSave(f) {
+      staff(['owner', 'manager']); const B = db(); if (!(f.title || '').trim()) throw new Error('Enter the task');
+      let k = f.id && B.hk.find(x => x.id === f.id); if (!k) { k = { id: uid('hk'), tenantId: SES.tenantId, status: 'pending', day: dk(Date.now()), at: Date.now() }; B.hk.push(k); }
+      Object.assign(k, { shopId: f.shopId, title: f.title.trim(), area: f.area || '', tableId: f.tableId || null, repeat: f.repeat || 'once', assigned: f.assigned || null, note: f.note || '' }); save(); return k.id;
+    },
+    async hkAction(id, action) {
+      const m = staff(['owner', 'manager', 'waiter', 'housekeeping']), B = db(), k = B.hk.find(x => x.id === id); if (!k) throw new Error('Task not found');
+      if (action === 'done') {
+        Object.assign(k, { status: 'done', doneAt: Date.now(), doneBy: m.id });
+        const t = k.tableId && tbl(k.tableId); if (t && k.repeat === 'once' && t.status === 'cleaning' && !B.sessions.some(s => s.tableId === t.id && ['open', 'bill'].includes(s.status))) t.status = 'free';
+        if (k.repeat !== 'once') { const nd = dk(Math.max(d0of(k.day), d0of(dk(Date.now()))) + DAY + 3600e3); if (!B.hk.some(x => x.shopId === k.shopId && x.title === k.title && x.repeat === k.repeat && x.day === nd)) B.hk.push({ ...k, id: uid('hk'), status: 'pending', doneAt: null, doneBy: null, day: nd, at: Date.now() }); }
+      } else if (action === 'undo') Object.assign(k, { status: 'pending', doneAt: null, doneBy: null });
+      else if (action === 'delete') { if (!['owner', 'manager'].includes(m.role)) throw new Error('Not allowed'); B.hk = B.hk.filter(x => x.id !== id); }
+      save();
+    },
+    async adminModules() { const m = {}; DemoAPI._db().tenants.forEach(t => m[t.id] = t.modules || ['shop']); return m; },
+    async adminSetModules(tenantId, mods) { const v = ['bar', 'shop'].filter(x => mods.includes(x)); if (!v.length) throw new Error('Choose at least one: Liquor shop or Bar'); const t = DemoAPI._db().tenants.find(x => x.id === tenantId); t.modules = v; save(); return v; },
+    // guests: the QR token is the key (the guest page runs in the same browser in demo mode)
+    async barGuestView(token) {
+      const B = db(), D = DemoAPI._db(), t = B.tables.find(x => x.token === token && x.active !== false); if (!t) throw new Error('This QR code is not valid any more — please ask the staff');
+      const tn = D.tenants.find(x => x.id === t.tenantId), sh = D.shops.find(x => x.id === t.shopId);
+      if (!(tn.modules || []).includes('bar')) throw new Error('Ordering is not available right now');
+      let s = B.sessions.find(x => x.tableId === t.id && ['open', 'bill'].includes(x.status)) || B.sessions.filter(x => x.tableId === t.id && x.status === 'paid' && x.closedAt > Date.now() - 3 * 3600e3).sort((a, b) => b.closedAt - a.closedAt)[0];
+      const offers = B.offers.filter(o => o.tenantId === t.tenantId && o.active && (!o.shopId || o.shopId === t.shopId));
+      const res = { bar: { name: tn.name, shop: sh.name, color: tn.color, logo: tn.logo, upi: sh.upi || '', cfg: shopCfg(t.shopId) }, table: { name: t.name, status: t.status },
+        items: B.items.filter(i => i.tenantId === t.tenantId && (!i.shopId || i.shopId === t.shopId) && i.available).map(i => { const o = barOfferNow(offers, t.shopId, i.kind); return { id: i.id, kind: i.kind, name: i.name, category: i.category, ml: i.ml, price: i.price, veg: i.veg, note: i.note, offer_pct: o ? o.pct : null, offer: o ? o.name : null }; }),
+        offers: offers.map(o => ({ name: o.name, pct: o.pct, applies: o.applies, from: o.start, to: o.end, banner: o.banner, days: o.days, kind: o.kind })) };
+      if (s) { totals(s); const w = D.users.find(u => u.id === (s.waiterId || t.waiterId));
+        res.session = { id: s.id, status: s.status, liquor: s.liquor, food: s.food, discount: s.discount, service: s.service, tax: s.tax, total: s.total, paid: s.paid, split_n: s.splitN, opened_at: new Date(s.openedAt).toISOString() };
+        res.orders = B.orders.filter(o => o.sessionId === s.id).map(o => ({ no: o.no, status: o.status, name: o.guestName, at: new Date(o.at).toISOString(), source: o.source, items: o.items.map(i => ({ name: i.name, qty: i.qty, price: i.price, base: i.base, kind: i.kind, offer: i.offer })) }));
+        res.payments = B.payments.filter(p => p.sessionId === s.id && p.status !== 'rejected').map(p => ({ amount: p.amount, mode: p.mode, payer: p.payer, status: p.status, at: new Date(p.at).toISOString() }));
+        res.waiter = w ? w.name : null; res.reviewed = B.reviews.some(r => r.sessionId === s.id); }
+      return clone(res);
+    },
+    async barGuestOrder(token, items, name, note) {
+      const B = db(), t = B.tables.find(x => x.token === token && x.active !== false); if (!t) throw new Error('This QR code is not valid any more — please ask the staff');
+      if (t.status === 'cleaning') throw new Error('This table is being cleaned — please wait a moment or call the staff');
+      if (B.orders.filter(o => o.tableId === t.id && o.source === 'guest' && o.at > Date.now() - 300e3).length >= 6) throw new Error('Too many orders in a few minutes — please wait or call the waiter');
+      const o = newOrder(t, items, 'guest', name, note, null); save(); return o.no;
+    },
+    async barGuestCall(token, kind) {
+      const B = db(), t = B.tables.find(x => x.token === token); if (!t) throw new Error('This QR code is not valid any more');
+      if (B.calls.some(c => c.tableId === t.id && c.kind === kind && !c.done && c.at > Date.now() - 180e3)) return;
+      B.calls.push({ id: uid('bc'), shopId: t.shopId, tableId: t.id, kind, done: false, at: Date.now() });
+      if (kind === 'bill') { const s = B.sessions.find(x => x.tableId === t.id && x.status === 'open'); if (s) { totals(s); s.status = 'bill'; t.status = 'bill'; } }
+      save();
+    },
+    async barGuestSplit(token, n) { const B = db(), t = B.tables.find(x => x.token === token), s = t && B.sessions.find(x => x.tableId === t.id && ['open', 'bill'].includes(x.status)); if (s) { s.splitN = Math.max(1, Math.min(30, Math.round(+n || 1))); save(); } },
+    async barGuestPay(token, amount, payer, ref) {
+      const B = db(), t = B.tables.find(x => x.token === token), s = t && B.sessions.find(x => x.tableId === t.id && ['open', 'bill'].includes(x.status)); if (!s) throw new Error('There is no open bill on this table');
+      totals(s); if (!(+amount > 0) || +amount > s.total * 1.2 + 100) throw new Error('Check the amount');
+      B.payments.push({ id: uid('bp'), sessionId: s.id, amount: Math.round(+amount * 100) / 100, mode: 'UPI', payer: (payer || '').slice(0, 40), ref: (ref || '').slice(0, 40), status: 'claimed', by: null, at: Date.now() }); save();
+    },
+    async barGuestReview(token, f) {
+      const B = db(), t = B.tables.find(x => x.token === token); if (!t) throw new Error('This QR code is not valid any more');
+      if (!(f.rating >= 1 && f.rating <= 5)) throw new Error('Choose 1 to 5 stars');
+      const s = B.sessions.filter(x => x.tableId === t.id && (['open', 'bill'].includes(x.status) || x.closedAt > Date.now() - 6 * 3600e3)).sort((a, b) => b.openedAt - a.openedAt)[0];
+      if (!s) throw new Error('Reviews open after your visit');
+      B.reviews.push({ id: uid('br'), shopId: t.shopId, sessionId: s.id, table: t.name, rating: f.rating, food: f.food || null, service: f.service || null, ambience: f.ambience || null, comment: (f.comment || '').slice(0, 600), name: (f.name || '').slice(0, 40), at: Date.now() }); save();
+    },
+    // demo seed: a small bar on the first workspace's first shop
+    barSeed() {
+      const D = DemoAPI._db(), B = db(); if (B.seeded) return; B.seeded = true;
+      const t1 = D.tenants[0]; t1.modules = ['shop', 'bar']; const sh = D.shops.find(s => s.tenantId === t1.id);
+      B.cfg[sh.id] = { service_pct: 5, liquor_tax_pct: 0, food_tax_pct: 5, welcome: 'Welcome! Order from your table — we bring it to you.' };
+      ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'Bar 1', 'Bar 2'].forEach((n, i) => B.tables.push({ id: uid('tb'), tenantId: t1.id, shopId: sh.id, name: n, seats: n.startsWith('Bar') ? 2 : 4, area: n.startsWith('Bar') ? 'Bar counter' : i < 4 ? 'Hall' : 'Terrace', token: tok(), status: 'free', waiterId: null, sort: i, active: true }));
+      const liq = D.products.filter(p => !p.tenantId && isLiquor(p) && p.sizeMl >= 700 && !/beer/i.test(p.category)).slice(0, 6);
+      liq.forEach((p, i) => { const per30 = Math.max(60, Math.round(p.mrp / 25 * 1.8 / 10) * 10);
+        B.items.push({ id: uid('bi'), tenantId: t1.id, shopId: null, kind: 'peg', name: pname(p) + ' · 30 ml', category: p.category, pid: p.id, ml: 30, price: per30, veg: true, available: true, stock: null, note: '', sort: i });
+        B.items.push({ id: uid('bi'), tenantId: t1.id, shopId: null, kind: 'peg', name: pname(p) + ' · 60 ml', category: p.category, pid: p.id, ml: 60, price: per30 * 2 - 10, veg: true, available: true, stock: null, note: '', sort: i });
+        if (i < 3) B.items.push({ id: uid('bi'), tenantId: t1.id, shopId: null, kind: 'bottle', name: pname(p) + ' · full bottle', category: p.category, pid: p.id, ml: null, price: Math.round(p.mrp * 1.6 / 10) * 10, veg: true, available: true, stock: null, note: '', sort: i }); });
+      const beer = D.products.find(p => !p.tenantId && /beer/i.test(p.category));
+      if (beer) B.items.push({ id: uid('bi'), tenantId: t1.id, shopId: null, kind: 'bottle', name: pname(beer) + ' · ' + ppack(beer), category: 'Beer', pid: beer.id, ml: null, price: Math.round(beer.mrp * 1.5 / 10) * 10, veg: true, available: true, stock: null, note: 'Chilled', sort: 0 });
+      [['Masala Peanuts', 'snack', 'Munchies', 120, true, 40], ['French Fries', 'snack', 'Munchies', 160, true, null], ['Chicken Tikka', 'food', 'Starters', 340, false, 20], ['Paneer Tikka', 'food', 'Starters', 290, true, 20], ['Veg Biryani', 'food', 'Mains', 260, true, null], ['Soda', 'drink', 'Mixers', 40, true, null], ['Coke', 'drink', 'Mixers', 60, true, null], ['Mineral Water', 'drink', 'Mixers', 40, true, null]]
+        .forEach(([n, k, c, pr, v, st], i) => B.items.push({ id: uid('bi'), tenantId: t1.id, shopId: null, kind: k, name: n, category: c, pid: null, ml: null, price: pr, veg: v, available: true, stock: st, note: '', sort: i }));
+      B.offers.push({ id: uid('of'), tenantId: t1.id, shopId: null, name: 'Happy Hours', kind: 'happy_hour', applies: 'liquor', pct: 25, days: [0, 1, 2, 3, 4, 5, 6], start: '17:00', end: '20:00', dateFrom: null, dateTo: null, banner: '25% off all pegs & bottles, 5–8 pm', active: true });
+      ['Wipe all tables & chairs', 'Restock napkins & coasters', 'Check washrooms'].forEach(x => B.hk.push({ id: uid('hk'), tenantId: t1.id, shopId: sh.id, title: x, area: '', tableId: null, repeat: 'opening', status: 'pending', assigned: null, day: dk(Date.now()), note: '', at: Date.now() }));
+      ['Stock count of open bottles', 'Mop the floor', 'Lock the store room'].forEach(x => B.hk.push({ id: uid('hk'), tenantId: t1.id, shopId: sh.id, title: x, area: '', tableId: null, repeat: 'closing', status: 'pending', assigned: null, day: dk(Date.now()), note: '', at: Date.now() }));
+      if (!D.users.some(u => u.tenantId === t1.id && u.role === 'waiter')) {
+        D.users.push({ id: 'uw1', tenantId: t1.id, name: 'Raju (waiter)', username: 'raju', role: 'waiter', shopId: sh.id, phone: '', salary: 12000, commission: 0, active: true, pin: '1234' });
+        D.users.push({ id: 'uh1', tenantId: t1.id, name: 'Kamla (housekeeping)', username: 'kamla', role: 'housekeeping', shopId: sh.id, phone: '', salary: 10000, commission: 0, active: true, pin: '1234' });
+      }
+      save();
+    }
+  });
+})();
+
+// demo: seed a small bar the first time
+if (typeof DemoAPI !== 'undefined') { const _i0 = DemoAPI.init; DemoAPI.init = async function () { const r = await _i0.apply(this, arguments); try { DemoAPI.barSeed(); } catch (e) { console.warn('bar seed', e); } return r; }; }

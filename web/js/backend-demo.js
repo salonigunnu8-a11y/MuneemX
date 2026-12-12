@@ -219,6 +219,7 @@ const DemoAPI = (() => {
       return false;
     },
     reset() { DB = demoSeed(); S = DB; ensureSubs(); ensureExtras(); save(); },
+    _db: () => DB, _save: () => save(), _log: (a, b) => log(a, b),
     demoWorkspaces: () => DB.tenants,
     demoUsers: tid => tid ? DB.users.filter(u => u.tenantId === tid) : DB.users.filter(u => u.role === 'superadmin'),
     async signInDemo(userId, pin) {

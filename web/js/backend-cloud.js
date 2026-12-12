@@ -31,7 +31,7 @@ const CloudAPI = (() => {
   const ms = t => t ? new Date(t).getTime() : null;
 
   // ---- row mappers (database → app shape) ----
-  const mTenant = t => ({ id: t.id, slug: t.slug, name: t.name, tagline: t.tagline, color: t.color, logo: t.logo, type: t.type, plan: t.plan, city: t.city, status: t.status, footer: t.footer, pol: t.policies });
+  const mTenant = t => ({ id: t.id, slug: t.slug, name: t.name, tagline: t.tagline, color: t.color, logo: t.logo, type: t.type, plan: t.plan, city: t.city, status: t.status, footer: t.footer, pol: t.policies, modules: t.modules || ['shop'] });
   const mShop = s => ({ id: s.id, tenantId: s.tenant_id, name: s.name, code: s.code, address: s.address, license: s.license, upi: s.upi, isMain: !!s.is_main, seq: s.seq, lastHash: s.last_hash });
   const mMember = m => ({ id: m.id, tenantId: m.tenant_id, userId: m.user_id, name: m.name, username: m.username, role: m.role, shopId: m.shop_id, phone: m.phone, salary: +m.salary, commission: +m.commission, joined: ms(m.joined_at), active: m.active });
   const mProduct = p => ({ img: p.image_url || null, id: p.id, tenantId: p.tenant_id, brand: p.brand, name: p.name, category: p.category, pack: p.pack, sizeMl: p.size_ml, mrp: +p.mrp, cost: +p.cost, barcode: p.barcode, w: +p.popularity, src: p.source, active: p.active });
@@ -249,6 +249,7 @@ const CloudAPI = (() => {
       if (data && data.error) throw new Error(data.error);
       return aiSpent(data);
     },
+    _client: () => client(),
     // live open bills shared by everyone billing at a shop
     onOpenBills(cb) { obCb = cb; },
     async openBillsList(shopId) { return ok(await client().from('open_bills').select('*').eq('shop_id', shopId).order('no')).map(mOB); },

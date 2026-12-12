@@ -4,9 +4,9 @@
 'use strict';
 VIEWS.platform = function () {
   $('#view').innerHTML = '<div class="card empty"><span class="spin dk"></span> Loading clients…</div>';
-  Promise.all([API.adminOverview(), API.adminSubs(), API.adminPlans(), API.adminAiOverview().catch(() => ({}))]).then(([rows, subs, plans, ais]) => {
+  Promise.all([API.adminOverview(), API.adminSubs(), API.adminPlans(), API.adminAiOverview().catch(() => ({})), (API.adminModules ? API.adminModules() : Promise.resolve({})).catch(() => ({}))]).then(([rows, subs, plans, ais, mods]) => {
     if (VIEW !== 'platform') return;
-    S.plans = plans; ADM.rows = rows; ADM.subs = subs; ADM.ai = ais;
+    S.plans = plans; ADM.rows = rows; ADM.subs = subs; ADM.ai = ais; ADM.mods = mods;
     const st = r => subState(subs[r.id]), mrrAll = sum(rows, r => subMRR(subs[r.id]));
     const soon = rows.filter(r => subs[r.id] && ['active', 'trial'].includes(st(r)) && subDaysLeft(subs[r.id]) <= 7).length;
     const lapsed = rows.filter(r => ['grace', 'expired'].includes(st(r))).length;
@@ -22,20 +22,21 @@ VIEWS.platform = function () {
      <div class="tbl"><table><tr><th>Client</th><th>Plan</th><th>Status</th><th>Valid till</th><th class="r">Shops</th><th class="r">Logins</th><th class="r">AI credits</th><th class="r">Per month</th><th>Billing</th><th class="r">Today</th><th></th></tr>
      ${list.map(r => { const sb = subs[r.id], q = sb && subQuote(sb), s2 = st(r), left = sb && subDaysLeft(sb), lim = sb && subLoginLimit(sb);
       return `<tr><td><div class="row"><div class="mark" style="width:30px;height:30px;font-size:11px;background:${esc(r.color)}">${esc(r.logo)}</div><div><div class="b">${esc(r.name)}</div><div class="small mute mono">${esc(r.slug)} · ${esc(r.city || '')}</div></div></div></td>
-      <td>${sb ? `<span class="badge br">${esc(planByCode(sb.plan).name)}</span>` : '<span class="mute">—</span>'}</td>
+      <td>${sb ? `<span class="badge br">${esc(planByCode(sb.plan).name)}</span>` : '<span class="mute">—</span>'}<div style="margin-top:4px">${(mods[r.id] || ['shop']).map(m => `<span class="badge ${m === 'bar' ? 'warn' : ''}" style="margin-right:3px">${m === 'bar' ? '🍸 Bar' : '🏪 Liquor shop'}</span>`).join('')}</div></td>
       <td><span class="badge ${STATE_BADGE[s2]}">${STATE_LABEL[s2]}</span></td>
       <td class="small">${sb ? fmtDate(sb.end) + `<div class="small ${left < 0 ? 'down' : left <= 7 ? 'warnc' : 'mute'}">${left < 0 ? -left + ' days ago' : left + ' days left'}</div>` : '—'}</td>
       <td class="r ${sb && r.shops > subShopLimit(sb) ? 'down' : ''}">${r.shops}${sb ? ' / ' + subShopLimit(sb) : ''}</td><td class="r">${r.users}${sb ? ' / ' + (lim == null ? '∞' : lim) : ''}</td>
       <td class="r small">${ais[r.id] && (ais[r.id].monthly || ais[r.id].topup_left) ? `<b class="${ais[r.id].left < Math.max(10, ais[r.id].monthly * .15) ? 'down' : ''}">${ais[r.id].used} / ${ais[r.id].monthly}</b>${ais[r.id].topup_left ? `<div class="mute">+${ais[r.id].topup_left} top-up</div>` : ''}` : '<span class="mute">—</span>'}</td>
       <td class="r b">${q ? inr(Math.round(q.perMonth)) : '—'}${q && q.discount ? `<div class="small mute" style="font-weight:400">${sb.discountPct ? sb.discountPct + '%' : ''}${sb.discountPct && sb.discountFlat ? ' + ' : ''}${sb.discountFlat ? inr(sb.discountFlat) : ''} off</div>` : ''}</td>
       <td class="small">${sb ? cycleOf(sb.cycle)[2] : ''}</td><td class="r">${inrK(r.today)}</td>
-      <td class="r" style="white-space:nowrap"><button class="btn sm p" data-sub="${r.id}">${ic('edit', 14)} Plan & billing</button> <button class="btn sm" data-open="${r.id}">Open</button></td></tr>`; }).join('') || '<tr><td colspan="11" class="empty">No clients here</td></tr>'}</table></div></div>
+      <td class="r" style="white-space:nowrap"><button class="btn sm p" data-sub="${r.id}">${ic('edit', 14)} Plan & billing</button> <button class="btn sm" data-mod="${r.id}" title="Which services this client gets">Services</button> <button class="btn sm" data-open="${r.id}">Open</button></td></tr>`; }).join('') || '<tr><td colspan="11" class="empty">No clients here</td></tr>'}</table></div></div>
     <div class="card" style="margin-top:14px"><h3>Plans (default prices)<span class="sp"></span><span class="small mute">Each client's own price and discount are set in “Plan & billing”</span></h3>
      <div class="grid g4">${plansList().map(p => `<div class="plan"><div class="row"><div class="b">${esc(p.name)}</div><span class="sp"></span><button class="btn sm" data-pe="${p.code}">${ic('edit', 13)} Edit</button></div>
       <div class="pr">${inr(p.price)}<span class="small mute" style="font-weight:500">/month</span></div><div class="small mute">+ ${inr(p.branchPrice)} per extra branch · ${p.maxLogins == null ? 'unlimited' : p.maxLogins} logins${p.aiLimit ? ' · ' + p.aiLimit + ' AI credits/month' + (p.aiPerBranch ? ` (+${p.aiPerBranch} per branch)` : '') : ''}</div>
       <ul>${(p.features.length ? p.features.map(featureName) : ['Billing, stock, register, expenses, day close']).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div></div>`;
     $$('[data-af]').forEach(b => b.onclick = () => { ADM.filter = b.dataset.af; VIEWS.platform(); });
     $$('[data-sub]').forEach(b => b.onclick = () => subModal(rows.find(r => r.id === b.dataset.sub), subs[b.dataset.sub]));
+    $$('[data-mod]').forEach(b => b.onclick = () => modulesModal(rows.find(r => r.id === b.dataset.mod), mods[b.dataset.mod] || ['shop']));
     $$('[data-pe]').forEach(b => b.onclick = () => planEditModal(planByCode(b.dataset.pe)));
     $$('[data-open]').forEach(b => b.onclick = async () => { const ok = await run(async () => { await API.openWorkspace(b.dataset.open); return true; }, b); if (ok) go('dashboard'); });
     $('#newt').onclick = newClientModal;
@@ -227,3 +228,19 @@ VIEWS.ideas = function () {
     ['Native apps', 'Android & iOS builds (Capacitor) with camera barcode scanning and Bluetooth printers.']]]];
   $('#view').innerHTML = G.map(([h, items]) => `<h3 style="margin:6px 0 10px">${h}</h3><div class="grid g4" style="margin-bottom:18px">${items.map(([t, p]) => `<div class="idea"><h4>${t}</h4><p>${p}</p></div>`).join('')}</div>`).join('');
 };
+
+// which services a client gets: Liquor shop console, Bar Management, or both
+function modulesModal(client, cur) {
+  modal(`<h2>Services for ${esc(client.name)}</h2>
+   <p class="small mute">Switch on only what this client has bought. Each service shows its own menu; the other one stays hidden.</p>
+   <label class="opt row" style="gap:10px;align-items:flex-start"><input type="checkbox" id="mshop" style="width:auto;margin-top:3px" ${cur.includes('shop') ? 'checked' : ''}><span><b>🏪 Liquor shop console</b><div class="small mute">Scan &amp; Sell, bills, udhar, parcha, guarantee, AI Manager, shop reports</div></span></label>
+   <label class="opt row" style="gap:10px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="mbar" style="width:auto;margin-top:3px" ${cur.includes('bar') ? 'checked' : ''}><span><b>🍸 Bar Management</b><div class="small mute">Table QR ordering, bar console, peg menu, food &amp; snacks, happy hours, waiters, housekeeping, payment pooling, reviews</div></span></label>
+   <p class="small mute" style="margin-top:10px">Stock, accounts, expenses, staff &amp; salary and settings are shared by both.</p>
+   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="mx0">Cancel</button><button class="btn p" id="mok">Save</button></div>`);
+  $('#mx0').onclick = closeModal;
+  $('#mok').onclick = async () => {
+    const m = [$('#mshop').checked && 'shop', $('#mbar').checked && 'bar'].filter(Boolean);
+    const ok = await run(async () => { await API.adminSetModules(client.id, m); return true; }, $('#mok'));
+    if (ok) { closeModal(); toast('Services saved for ' + client.name, 'ok'); render(); }
+  };
+}

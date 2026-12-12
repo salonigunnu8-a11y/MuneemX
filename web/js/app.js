@@ -11,24 +11,30 @@ if (typeof offInstall === 'function') offInstall(API);
 const NAV = [
   { k: 'platform', t: 'Clients', i: 'globe', roles: ['superadmin'] },
   { k: 'ideas', t: 'Growth roadmap', i: 'bulb', roles: ['superadmin'] },
-  { k: 'dashboard', t: 'Dashboard', i: 'grid', roles: ['owner', 'manager'] },
-  { k: 'pos', t: 'Scan & Sell', i: 'scan', roles: ['owner', 'manager', 'salesman'] },
-  { k: 'bills', t: 'Bills', i: 'receipt', roles: ['owner', 'manager', 'salesman'] },
-  { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'], feat: 'udhar' },
-  { k: 'customers', t: 'Customers', i: 'star', roles: ['owner', 'manager'], feat: 'customers' },
+  { k: 'dashboard', t: 'Dashboard', i: 'grid', roles: ['owner', 'manager'] , mod: 'shop' },
+  { k: 'pos', t: 'Scan & Sell', i: 'scan', roles: ['owner', 'manager', 'salesman'] , mod: 'shop' },
+  { k: 'bills', t: 'Bills', i: 'receipt', roles: ['owner', 'manager', 'salesman'] , mod: 'shop' },
+  { k: 'credit', t: 'Udhar (Credit)', i: 'book', roles: ['owner', 'manager'], feat: 'udhar' , mod: 'shop' },
+  { k: 'customers', t: 'Customers', i: 'star', roles: ['owner', 'manager'], feat: 'customers' , mod: 'shop' },
+  { k: 'bar', t: 'Bar Console', i: 'glass', roles: ['owner', 'manager'], mod: 'bar' },
+  { k: 'waiter', t: 'My Tables', i: 'glass', roles: ['waiter'], mod: 'bar' },
+  { k: 'bartables', t: 'Tables & QR', i: 'qr', roles: ['owner', 'manager'], mod: 'bar' },
+  { k: 'barmenu', t: 'Bar Menu & Offers', i: 'book', roles: ['owner', 'manager'], mod: 'bar' },
+  { k: 'housekeeping', t: 'Housekeeping', i: 'check', roles: ['owner', 'manager', 'waiter', 'housekeeping'], mod: 'bar' },
+  { k: 'barreports', t: 'Bar Reports', i: 'chart', roles: ['owner', 'manager'], mod: 'bar' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
-  { k: 'parcha', t: 'Daily Parcha', i: 'book', roles: ['owner', 'manager'] },
-  { k: 'guarantee', t: 'Guarantee', i: 'target', roles: ['owner', 'manager'] },
+  { k: 'parcha', t: 'Daily Parcha', i: 'book', roles: ['owner', 'manager'] , mod: 'shop' },
+  { k: 'guarantee', t: 'Guarantee', i: 'target', roles: ['owner', 'manager'] , mod: 'shop' },
   { k: 'books', t: 'Accounts', i: 'bank', roles: ['owner', 'manager'] },
-  { k: 'aimanager', t: 'AI Manager', i: 'spark', roles: ['owner', 'manager'], feat: 'ai' },
+  { k: 'aimanager', t: 'AI Manager', i: 'spark', roles: ['owner', 'manager'], feat: 'ai' , mod: 'shop' },
   { k: 'expenses', t: 'Expenses', i: 'wallet', roles: ['owner', 'manager'] },
   { k: 'staff', t: 'Staff & Salary', i: 'users', roles: ['owner', 'manager'] },
-  { k: 'reports', t: 'Reports', i: 'chart', roles: ['owner', 'manager'] },
+  { k: 'reports', t: 'Reports', i: 'chart', roles: ['owner', 'manager'] , mod: 'shop' },
   { k: 'settings', t: 'Settings', i: 'cog', roles: ['owner'] }];
 
 function setBrand(c) { document.documentElement.style.setProperty('--brand', c || '#6d28d9'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c || '#6d28d9'; }
-function homeView() { return role() === 'superadmin' ? 'platform' : role() === 'salesman' ? 'pos' : 'dashboard'; }
-function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role()) && (!n.feat || has(n.feat))); }
+function homeView() { const r = role(); return r === 'superadmin' ? 'platform' : r === 'salesman' ? 'pos' : r === 'waiter' ? 'waiter' : r === 'housekeeping' ? 'housekeeping' : (typeof hasMod === 'function' && !hasMod('shop') && hasMod('bar')) ? 'bar' : 'dashboard'; }
+function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role()) && (!n.feat || has(n.feat)) && (!n.mod || role() === 'superadmin' || (typeof hasMod === 'function' ? hasMod(n.mod) : n.mod === 'shop'))); }
 function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
 
 // password-reset links land here with #access_token=…&type=recovery (or #error=… when expired)
@@ -90,7 +96,7 @@ async function logout() { await run(() => API.signOut()); CART = null; renderLog
 
 /* ---------------- sign-in ---------------- */
 let LOGIN = { ws: 't1', user: null, tab: 'staff', brand: null };
-const ROLE_TXT = { owner: 'Owner / Contractor', manager: 'Shop manager', salesman: 'Salesman', superadmin: 'MuneemX platform' };
+const ROLE_TXT = { owner: 'Owner / Contractor', manager: 'Shop manager', salesman: 'Salesman', waiter: 'Waiter', housekeeping: 'Housekeeping', superadmin: 'MuneemX platform' };
 function heroHtml(b, subtitle) {
   return `<div class="hero">
   <div class="row"><div class="mark">${esc(b ? b.logo : 'MX')}</div><div><div class="b" style="font-size:17px">${esc(b ? b.name : 'MuneemX')}</div><div class="small" style="color:#aab0bb">${esc(subtitle)}</div></div></div>
@@ -241,9 +247,12 @@ function bottomNav(nav) {
   const r = role(); let keys;
   if (r === 'superadmin') keys = ['platform', 'ideas'];
   else if (r === 'salesman') keys = ['pos', 'bills'];
+  else if (r === 'waiter') keys = ['waiter', 'housekeeping'];
+  else if (r === 'housekeeping') keys = ['housekeeping'];
+  else if (typeof hasMod === 'function' && hasMod('bar') && !hasMod('shop')) keys = ['bar', 'bartables', 'barmenu', 'inventory'];
   else keys = ['dashboard', 'bills', 'pos', 'inventory'];
   keys = keys.filter(has); if (!keys.length) return '';
-  const label = { dashboard: 'Home', pos: 'Scan', bills: 'Bills', inventory: 'Stock', platform: 'Clients', ideas: 'Roadmap' };
+  const label = { dashboard: 'Home', pos: 'Scan', bills: 'Bills', inventory: 'Stock', platform: 'Clients', ideas: 'Roadmap', bar: 'Console', bartables: 'Tables', barmenu: 'Menu', waiter: 'Tables', housekeeping: 'Tasks' };
   const icon = { dashboard: 'home' };
   const items = keys.map(k => `<a href="#${k}" data-k="${k}" class="${k === VIEW ? 'on' : ''} ${k === 'pos' && r !== 'salesman' ? 'fab' : ''}"><span class="bi">${ic(icon[k] || N(k).i, 22)}</span><span class="bl">${label[k] || N(k).t}</span></a>`);
   const more = !keys.includes(VIEW) && VIEW !== 'pos';
