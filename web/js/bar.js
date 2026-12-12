@@ -15,7 +15,7 @@ const bS = tid => (BAR.sessions || []).find(s => s.tableId === tid && ['open', '
 const bOrders = sid => (BAR.orders || []).filter(o => o.sessionId === sid);
 const bPays = sid => (BAR.payments || []).filter(p => p.sessionId === sid && p.status !== 'rejected');
 const uName = id => { const u = id && userById(id); return u ? u.name : ''; };
-const isBarView = () => ['bar', 'waiter', 'bartables', 'barmenu', 'housekeeping', 'barreports', 'barstock', 'barstation', 'barguests'].includes(VIEW);
+const isBarView = () => ['bar', 'waiter', 'bartables', 'barmenu', 'housekeeping', 'barreports', 'barstock', 'barstation', 'barguests', 'barkitchen', 'barbookings', 'barevents', 'baraudit', 'barcompliance'].includes(VIEW);
 const guestUrl = tk => { const u = new URL('table.html', location.href); u.search = '?t=' + tk + (API.mode === 'demo' ? '&demo=1' : ''); u.hash = ''; return u.toString(); };
 
 async function barLoad(force) {
@@ -33,7 +33,7 @@ async function barGate(fn) {
   try { await barLoad(); } catch (e) { $('#view').innerHTML = `<div class="card flash bad">${esc(errText(e))}</div>`; return; }
   if (isBarView()) fn();
 }
-const act = async (btn, fn, msg) => { const r = await run(async () => { await fn(); return true; }, btn); if (r) { if (msg) toast(msg, 'ok'); await barLoad(true); if (window._barModalRefresh && $('#modal').innerHTML) window._barModalRefresh(); else if (isBarView()) VIEWS[VIEW](true); } return r; };
+const act = async (btn, fn, msg) => { const r = await run(async () => { await fn(); return true; }, btn); if (r) { if (msg) toast(msg, 'ok'); await barLoad(true); if (window._barModalRefresh && $('#modal').innerHTML && $('#tx')) window._barModalRefresh(); else if (isBarView()) VIEWS[VIEW](true); } return r; };
 
 /* ---------- owner code: cancels, discounts, short closes, payment removal, count shortfalls ---------- */
 // runs fn(null); if the server says an owner code is needed, asks for it (own small box over any open window) and runs fn(code)
@@ -107,11 +107,11 @@ VIEWS.bar = function () {
      <div class="grid g4" style="margin-bottom:14px">
       <div class="card kpi"><div class="l">${t('Tables busy')}</div><div class="v">${B.tables.filter(x => (x.kind || 'table') === 'table' && x.status !== 'free').length} / ${B.tables.filter(x => (x.kind || 'table') === 'table').length}</div><div class="s">${B.tables.filter(x => x.status === 'cleaning').length} ${t('being cleaned')}</div></div>
       <div class="card kpi"><div class="l">${t('Orders waiting')}</div><div class="v" style="color:${live.some(o => o.status === 'new') ? 'var(--bad)' : 'inherit'}">${live.filter(o => o.status === 'new').length}</div><div class="s">${live.filter(o => o.status === 'accepted').length} ${t('preparing')} · ${live.filter(o => o.status === 'ready').length} ${t('ready')}</div></div>
-      <div class="card kpi"><div class="l">${t("Today's sale")}</div><div class="v">${inr(sum(today, s => s.total))}</div><div class="s">${inr(sum(open, s => s.total))} ${t('on open tables')}</div></div>
+      <div class="card kpi"><div class="l">${t("Today's sale")}</div><div class="v">${inr(sum(today, s => s.total))}</div><div class="s">${inr(sum(open, s => s.total))} ${t('on open tables')}${typeof pourToday === 'function' ? pourToday() : ''}</div></div>
       <div class="card kpi"><div class="l">${t('Rating')} · 30 ${t('days')}</div><div class="v">${rv.length ? (sum(rv, r => r.rating) / rv.length).toFixed(1) + ' ★' : '—'}</div><div class="s">${rv.length} ${t('reviews')}</div></div></div>
      ${callsHTML()}
-     <div class="card"><div class="row wrap" style="gap:8px;margin-bottom:10px"><h3 style="margin:0">${ic('grid', 16)} ${t('Floor')}</h3><span class="sp"></span><button class="btn sm" data-walk="walkin">${ic('plus', 13)} ${t('Walk-in order')}</button><button class="btn sm" data-walk="takeaway">${ic('plus', 13)} ${t('Takeaway')}</button></div>${floorHTML(B.tables.filter(x => (x.kind || 'table') === 'table'))}
-      ${B.tables.some(x => x.kind && x.kind !== 'table') ? `<h4 style="margin:14px 0 6px">${t('Walk-in & takeaway')}</h4>${floorHTML(B.tables.filter(x => x.kind && x.kind !== 'table'))}` : ''}</div>
+     <div class="card"><div class="row wrap" style="gap:8px;margin-bottom:10px"><h3 style="margin:0">${ic('grid', 16)} ${t('Floor')}</h3><span class="sp"></span><button class="btn sm" data-walk="walkin">${ic('plus', 13)} ${t('Walk-in order')}</button><button class="btn sm" data-walk="takeaway">${ic('plus', 13)} ${t('Takeaway')}</button><button class="btn sm" data-walk="zomato">Zomato</button><button class="btn sm" data-walk="swiggy">Swiggy</button></div>${floorHTML(B.tables.filter(x => (x.kind || 'table') === 'table'))}
+      ${B.tables.some(x => x.kind && x.kind !== 'table') ? `<h4 style="margin:14px 0 6px">${t('Walk-in, takeaway, online & events')}</h4>${floorHTML(B.tables.filter(x => x.kind && x.kind !== 'table'))}` : ''}</div>
      <div class="card" style="margin-top:14px"><div class="row wrap" style="gap:8px;margin-bottom:10px"><h3 style="margin:0">${ic('receipt', 16)} ${t('Orders')}</h3><span class="sp"></span>
        <div class="seg">${[['all', 'All'], ['bar', 'Bar (BOT)'], ['kitchen', 'Kitchen (KOT)']].map(([k, l]) => `<button data-lane="${k}" class="${lane === k ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
       <div class="board">${['new', 'accepted', 'ready'].map(st => { const L = live.filter(o => o.status === st); return `<div class="lane"><div class="lh">${t(OR_TXT[st])} <span class="badge">${L.length}</span></div>${L.map(o => orderCard(o)).join('') || `<div class="small mute" style="padding:10px">${t('Nothing here')}</div>`}</div>`; }).join('')}</div></div>`;
@@ -168,7 +168,7 @@ function tableModal(tid) {
         <label class="small" style="margin-left:10px">${t('Discount ₹')}</label><input type="number" id="tdi" min="0" value="${s.discount || ''}" style="width:90px"><button class="btn sm" id="tdis" title="${t('Needs owner code')}">🔐 ${t('Apply')}</button></div>
        <h3 style="margin:14px 0 6px">${t('Payments')} · ${t('paid')} ${inr(s.paid)} / ${inr(s.total)}</h3>
        ${pays.map(p => `<div class="row small" style="padding:3px 0">${p.status === 'claimed' ? '⏳' : '✅'} ${inr(p.amount)} · ${p.mode}${p.payer ? ' · ' + esc(p.payer) : ''}${p.ref ? ' · ' + esc(p.ref) : ''}${p.tip ? ' · ' + t('tip') + ' ' + inr(p.tip) : ''}<span class="sp"></span>${p.status === 'claimed' ? `<button class="btn sm p" data-pay="${p.id}|confirm">${t('Received')}</button><button class="btn sm" data-pay="${p.id}|reject">${t('Not received')}</button>` : `<button class="btn sm" data-pdel="${p.id}" title="${t('Needs owner code')}">×</button>`}</div>`).join('')}
-       <div class="row wrap" style="gap:6px;margin-top:6px"><input type="number" id="tpa" placeholder="${t('Amount')}" value="${left ? (s.splitN > 1 ? Math.min(left, Math.ceil(s.total / s.splitN)) : left) : ''}" style="width:110px"><select id="tpm" style="width:auto"><option>Cash</option><option>UPI</option><option>Card</option>${s.guestId ? `<option value="Points">${t('Points')}</option><option value="Tab">${t('Member tab (udhar)')}</option>` : ''}</select><input id="tpp" placeholder="${t('Paid by (optional)')}" style="width:150px"><input type="number" id="tpt" min="0" placeholder="${t('Tip ₹')}" style="width:80px"><button class="btn sm" id="tpadd">${t('Add payment')}</button></div>
+       <div class="row wrap" style="gap:6px;margin-top:6px"><input type="number" id="tpa" placeholder="${t('Amount')}" value="${left ? (s.splitN > 1 ? Math.min(left, Math.ceil(s.total / s.splitN)) : left) : ''}" style="width:110px"><select id="tpm" style="width:auto"><option>Cash</option><option>UPI</option><option>Card</option>${s.guestId ? `<option value="Points">${t('Points')}</option><option value="Tab">${t('Member tab (udhar)')}</option>` : ''}<option value="Room">${t('Post to room')}</option><option value="Online">${t('Paid online (Zomato / Swiggy)')}</option></select><input id="tpp" placeholder="${t('Paid by (optional)')}" style="width:150px"><input type="number" id="tpt" min="0" placeholder="${t('Tip ₹')}" style="width:80px"><button class="btn sm" id="tpadd">${t('Add payment')}</button></div>
        <div class="row wrap" style="gap:6px;margin-top:16px;justify-content:flex-end"><button class="btn" id="tpre">${ic('receipt', 13)} ${t('Pre-bill')}</button><button class="btn" id="tprt">${ic('receipt', 13)} ${t('Print bill')}</button>${s.status === 'open' ? `<button class="btn" id="tbill">${t('Bill asked')}</button>` : `<button class="btn" id="tre">${t('Reopen for orders')}</button>`}<button class="btn p" id="tclose">${left > 0.5 ? t('Close bill') + ' · ' + inr(left) + ' ' + t('due') : t('Close bill')}</button></div>`
       : `<p class="small mute">${tb.status === 'cleaning' ? t('The last guests have left. Mark the table clean when it is ready.') : t('No guests on this table. Guests can scan the QR to order, or take the order here.')}</p>`}
      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="tx">${t('Close')}</button></div>`);
@@ -179,7 +179,8 @@ function tableModal(tid) {
     if (s) {
       $('#tsp').onchange = e => act(e.target, () => API.barSession(s.id, 'split', e.target.value));
       if ($('#tdis')) $('#tdis').onclick = () => act($('#tdis'), () => withCode(c => API.barSession(s.id, 'discount', $('#tdi').value, c)), t('Discount applied'));
-      $('#tpadd').onclick = () => act($('#tpadd'), () => withCode(c => API.barPayment(s.id, null, 'add', { amount: $('#tpa').value, mode: $('#tpm').value, payer: $('#tpp').value, tip: $('#tpt').value }, c)), t('Payment added'));
+      $('#tpadd').onclick = () => act($('#tpadd'), () => withCode(c => API.barPayment(s.id, null, 'add', { amount: $('#tpa').value, mode: $('#tpm').value, payer: $('#tpm').value === 'Room' ? '' : $('#tpp').value, ref: $('#tpm').value === 'Room' ? $('#tpp').value : '', tip: $('#tpt').value }, c)), t('Payment added'));
+      $('#tpm').onchange = e => { $('#tpp').placeholder = e.target.value === 'Room' ? t('Room number') : t('Paid by (optional)'); };
       if ($('#tmem')) $('#tmem').onclick = () => memberPick(s, tid);
       if ($('#tmore')) $('#tmore').onclick = () => moveModal(s, tid);
       $$('[data-pdel]').forEach(b => b.onclick = () => { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = t('Remove?'); return; } act(b, () => withCode(c => API.barPayment(null, b.dataset.pdel, 'delete', {}, c)), t('Payment removed')); });
@@ -264,12 +265,13 @@ function itemRow(i) {
   const o = barOfferNow(BAR.offers, BAR.shopId, i.kind);
   return `<tr><td><span class="vdot ${i.veg ? 'v' : 'nv'}"></span> <b>${esc(i.name)}</b>${i.category ? `<div class="small mute">${esc(i.category)}</div>` : ''}</td><td class="small">${t(KIND_TXT[i.kind])}${i.ml ? ' · ' + i.ml + ' ml' : ''}</td>
    <td class="r b">${inr(i.price)}${o ? `<div class="small" style="color:var(--ok)">${inr(i.price * (100 - o.pct) / 100)} ${t('now')}</div>` : ''}</td><td class="r">${i.stock == null ? '<span class="mute small">—</span>' : i.stock}</td>
-   <td><label class="row small" style="gap:4px"><input type="checkbox" data-iav="${i.id}" ${i.available ? 'checked' : ''} style="width:auto"> ${t('On menu')}</label></td><td class="r"><button class="btn sm" data-iph="${i.id}" title="${t('Photo on the guest menu')}">${i.photo ? '🖼️' : '📷'}</button> <button class="btn sm" data-ied="${i.id}">${t('Edit')}</button></td></tr>`;
+   <td><label class="row small" style="gap:4px"><input type="checkbox" data-iav="${i.id}" ${i.available ? 'checked' : ''} style="width:auto"> ${t('On menu')}</label></td><td class="r">${!BAR_LIQ(i.kind) ? `<button class="btn sm" data-irc="${i.id}" title="${t('Recipe & food cost')}">🧾${typeof foodCostPct === 'function' && foodCostPct(i) != null ? ' ' + foodCostPct(i) + '%' : ''}</button> ` : ''}<button class="btn sm" data-iph="${i.id}" title="${t('Photo on the guest menu')}">${i.photo ? '🖼️' : '📷'}</button> <button class="btn sm" data-ied="${i.id}">${t('Edit')}</button></td></tr>`;
 }
 function hookItems() {
   $$('[data-iav]').forEach(c => c.onchange = () => { const i = BAR.items.find(x => x.id === c.dataset.iav); act(c, () => API.barItemSave({ ...i, available: c.checked })); });
   $$('[data-ied]').forEach(b => b.onclick = () => { const i = BAR.items.find(x => x.id === b.dataset.ied); i.kind === 'cocktail' ? cocktailForm(i) : itemForm(i); });
   $$('[data-iph]').forEach(b => b.onclick = () => photoForm(BAR.items.find(x => x.id === b.dataset.iph)));
+  $$('[data-irc]').forEach(b => b.onclick = () => foodRecipeForm(BAR.items.find(x => x.id === b.dataset.irc)));
 }
 function menuLiquor() {
   const L = BAR.items.filter(i => i.kind === 'peg' || i.kind === 'bottle'), pids = [...new Set(L.map(i => i.pid))];

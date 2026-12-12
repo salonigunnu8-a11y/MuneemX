@@ -23,8 +23,13 @@ const NAV = [
   { k: 'housekeeping', t: 'Housekeeping', i: 'check', roles: ['owner', 'manager', 'waiter', 'housekeeping'], mod: 'bar' },
   { k: 'barguests', t: 'Members & Bottle Keep', i: 'users', roles: ['owner', 'manager', 'waiter'], mod: 'bar' },
   { k: 'barstation', t: 'Ticket Station', i: 'receipt', roles: ['owner', 'manager'], mod: 'bar' },
-  { k: 'barstock', t: 'Bar Stock & Control', i: 'target', roles: ['owner', 'manager'], mod: 'bar' },
-  { k: 'barreports', t: 'Bar Reports', i: 'chart', roles: ['owner', 'manager'], mod: 'bar' },
+  { k: 'barstock', t: 'Bar Stock & Control', i: 'target', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
+  { k: 'barkitchen', t: 'Kitchen', i: 'box', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
+  { k: 'barbookings', t: 'Bookings', i: 'book', roles: ['owner', 'manager', 'waiter'], mod: 'bar' },
+  { k: 'barevents', t: 'Events', i: 'spark', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
+  { k: 'baraudit', t: 'Night Audit & Pour Watch', i: 'shield', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
+  { k: 'barcompliance', t: 'Licence & Compliance', i: 'lock', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
+  { k: 'barreports', t: 'Bar Reports', i: 'chart', roles: ['owner', 'manager', 'auditor'], mod: 'bar' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
   { k: 'parcha', t: 'Daily Parcha', i: 'book', roles: ['owner', 'manager'] , mod: 'shop' },
   { k: 'guarantee', t: 'Guarantee', i: 'target', roles: ['owner', 'manager'] , mod: 'shop' },
@@ -36,7 +41,7 @@ const NAV = [
   { k: 'settings', t: 'Settings', i: 'cog', roles: ['owner'] }];
 
 function setBrand(c) { document.documentElement.style.setProperty('--brand', c || '#6d28d9'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c || '#6d28d9'; }
-function homeView() { const r = role(); return r === 'superadmin' ? 'platform' : r === 'salesman' ? 'pos' : r === 'waiter' ? 'waiter' : r === 'housekeeping' ? 'housekeeping' : (typeof hasMod === 'function' && !hasMod('shop') && hasMod('bar')) ? 'bar' : 'dashboard'; }
+function homeView() { const r = role(); return r === 'superadmin' ? 'platform' : r === 'salesman' ? 'pos' : r === 'waiter' ? 'waiter' : r === 'housekeeping' ? 'housekeeping' : r === 'auditor' ? 'baraudit' : (typeof hasMod === 'function' && !hasMod('shop') && hasMod('bar')) ? 'bar' : 'dashboard'; }
 function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role()) && (!n.feat || has(n.feat)) && (!n.mod || role() === 'superadmin' || (typeof hasMod === 'function' ? hasMod(n.mod) : n.mod === 'shop'))); }
 function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
 
@@ -99,7 +104,7 @@ async function logout() { await run(() => API.signOut()); CART = null; renderLog
 
 /* ---------------- sign-in ---------------- */
 let LOGIN = { ws: 't1', user: null, tab: 'staff', brand: null };
-const ROLE_TXT = { owner: 'Owner / Contractor', manager: 'Shop manager', salesman: 'Salesman', waiter: 'Waiter', housekeeping: 'Housekeeping', superadmin: 'MuneemX platform' };
+const ROLE_TXT = { owner: 'Owner / Contractor', manager: 'Shop manager', salesman: 'Salesman', waiter: 'Waiter', housekeeping: 'Housekeeping', auditor: 'Auditor (read-only)', superadmin: 'MuneemX platform' };
 function heroHtml(b, subtitle) {
   return `<div class="hero">
   <div class="row"><div class="mark">${esc(b ? b.logo : 'MX')}</div><div><div class="b" style="font-size:17px">${esc(b ? b.name : 'MuneemX')}</div><div class="small" style="color:#aab0bb">${esc(subtitle)}</div></div></div>
@@ -252,6 +257,7 @@ function bottomNav(nav) {
   else if (r === 'salesman') keys = ['pos', 'bills'];
   else if (r === 'waiter') keys = ['waiter', 'housekeeping'];
   else if (r === 'housekeeping') keys = ['housekeeping'];
+  else if (r === 'auditor') keys = ['baraudit', 'barreports', 'barstock', 'barcompliance'];
   else if (typeof hasMod === 'function' && hasMod('bar') && !hasMod('shop')) keys = ['bar', 'bartables', 'barmenu', 'inventory'];
   else keys = ['dashboard', 'bills', 'pos', 'inventory'];
   keys = keys.filter(has); if (!keys.length) return '';

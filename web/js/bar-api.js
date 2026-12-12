@@ -22,16 +22,16 @@ function barOfferNow(offers, shopId, kind, at = Date.now()) {
   const rpc = async (fn, args) => ok(await CloudAPI._client().rpc(fn, args));
   const ms = v => v ? Date.parse(v) : null;
   const mT = r => ({ id: r.id, shopId: r.shop_id, name: r.name, seats: r.seats, area: r.area, token: r.token, status: r.status, waiterId: r.waiter_id, sort: r.sort, counterId: r.counter_id || null, kind: r.kind || 'table' });
-  const mI = r => ({ id: r.id, shopId: r.shop_id, kind: r.kind, name: r.name, category: r.category, pid: r.product_id, ml: r.ml, price: +r.price, veg: r.veg, available: r.available, stock: r.stock, note: r.note, sort: r.sort, recipe: (r.recipe || []).map(x => ({ pid: x.product_id, ml: +x.ml })), photo: r.photo || '', mrpRef: r.mrp_ref == null ? null : +r.mrp_ref });
+  const mI = r => ({ id: r.id, shopId: r.shop_id, kind: r.kind, name: r.name, category: r.category, pid: r.product_id, ml: r.ml, price: +r.price, veg: r.veg, available: r.available, stock: r.stock, note: r.note, sort: r.sort, recipe: (r.recipe || []).map(x => x.kitchen_id ? { kitchenId: x.kitchen_id, qty: +x.qty } : { pid: x.product_id, ml: +x.ml }), photo: r.photo || '', mrpRef: r.mrp_ref == null ? null : +r.mrp_ref });
   const mO = r => ({ id: r.id, shopId: r.shop_id, name: r.name, kind: r.kind, applies: r.applies, pct: +r.pct, days: r.days || [], start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), dateFrom: r.date_from, dateTo: r.date_to, banner: r.banner, active: r.active });
-  const mS = r => ({ id: r.id, shopId: r.shop_id, tableId: r.table_id, status: r.status, guests: r.guests, waiterId: r.waiter_id, liquor: +r.liquor, food: +r.food, discount: +r.discount, service: +r.service, tax: +r.tax, total: +r.total, paid: +r.paid, tip: +r.tip || 0, svcTax: +r.svc_tax || 0, guestId: r.guest_id || null, splitN: r.split_n, openedAt: ms(r.opened_at), closedAt: ms(r.closed_at) });
+  const mS = r => ({ id: r.id, shopId: r.shop_id, tableId: r.table_id, status: r.status, guests: r.guests, waiterId: r.waiter_id, liquor: +r.liquor, food: +r.food, discount: +r.discount, service: +r.service, tax: +r.tax, total: +r.total, paid: +r.paid, tip: +r.tip || 0, svcTax: +r.svc_tax || 0, guestId: r.guest_id || null, tableName: r.bar_tables ? r.bar_tables.name : '', tableKind: r.bar_tables ? r.bar_tables.kind : 'table', eventId: r.bar_tables ? r.bar_tables.event_id : null, splitN: r.split_n, openedAt: ms(r.opened_at), closedAt: ms(r.closed_at) });
   const mOr = r => ({ id: r.id, sessionId: r.session_id, tableId: r.table_id, no: r.no, status: r.status, source: r.source, guestName: r.guest_name, note: r.note, by: r.member_id, at: ms(r.created_at), upd: ms(r.updated_at),
     items: (r.bar_order_items || []).map(i => ({ id: i.id, itemId: i.item_id, kind: i.kind, name: i.name, pid: i.product_id, ml: i.ml, qty: i.qty, base: +i.base_price, price: +i.price, offer: i.offer })) });
   const mP = r => ({ id: r.id, sessionId: r.session_id, amount: +r.amount, mode: r.mode, payer: r.payer, ref: r.ref, status: r.status, tip: +r.tip || 0, by: r.member_id, at: ms(r.created_at) });
   const mR = r => ({ id: r.id, sessionId: r.session_id, table: r.table_name, rating: r.rating, food: r.food, service: r.service, ambience: r.ambience, comment: r.comment, name: r.name, at: ms(r.created_at) });
   const mK = r => ({ id: r.id, shopId: r.shop_id, title: r.title, area: r.area, tableId: r.table_id, repeat: r.repeat, status: r.status, assigned: r.assigned_to, day: r.day, doneAt: ms(r.done_at), doneBy: r.done_by, note: r.note, at: ms(r.created_at) });
   async function sessionsWith(build) {
-    const rows = ok(await build('*, bar_orders(*, bar_order_items(*)), bar_payments(*)'));
+    const rows = ok(await build('*, bar_tables(name, kind, event_id), bar_orders(*, bar_order_items(*)), bar_payments(*)'));
     const sessions = rows.map(mS), orders = [], payments = [];
     rows.forEach(r => { (r.bar_orders || []).forEach(o => orders.push(mOr(o))); (r.bar_payments || []).forEach(p => payments.push(mP(p))); });
     return { sessions, orders: orders.sort((a, b) => a.at - b.at), payments };
@@ -470,7 +470,7 @@ const barTier = (g, cfg) => (BAR_TIERS(cfg).find(([, v]) => g.spent >= v) || ['M
     barDrain: (counterId, pid, ml, reason, code) => rpc('bar_drain', { p_counter: counterId, p_product: pid, p_ml: +ml, p_reason: reason || '', p_code: code || null }),
     barBeerBatch: f => rpc('bar_beer_batch', { p_id: f.id || null, p_shop: f.shopId, p_product: f.pid || null, p_batch: f.batch || '', p_expiry: f.expiry || null, p_qty: +f.qty || 0, p_left: f.left == null ? null : +f.left }),
     barItemPrices: list => rpc('bar_item_prices', { p: list.map(x => ({ id: x.id, price: +x.price, mrp_ref: x.mrpRef == null ? '' : +x.mrpRef })) }),
-    barItemExtra: (id, recipe, photo) => rpc('bar_item_extra', { p_id: id, p_recipe: recipe ? recipe.map(r => ({ product_id: r.pid, ml: +r.ml })) : null, p_photo: photo == null ? null : photo }),
+    barItemExtra: (id, recipe, photo) => rpc('bar_item_extra', { p_id: id, p_recipe: recipe ? recipe.map(r => r.kitchenId ? { kitchen_id: r.kitchenId, qty: +r.qty } : { product_id: r.pid, ml: +r.ml }) : null, p_photo: photo == null ? null : photo }),
     barGuestPhotos: token => rpc('bar_guest_photos', { p_token: token }),
     barMemberSave: f => rpc('bar_member_save', { p: { id: f.id || '', name: f.name, phone: f.phone, dob: f.dob || '', anniv: f.anniv || '', tab_limit: f.tabLimit == null ? '' : +f.tabLimit, note: f.note || '' } }),
     barSessionMember: (sid, gid) => rpc('bar_session_member', { p_session: sid, p_guest: gid || null }),
@@ -537,7 +537,7 @@ const barTier = (g, cfg) => (BAR_TIERS(cfg).find(([, v]) => g.spent >= v) || ['M
       save();
     },
     async barItemPrices(list) { const b = B(); list.forEach(x => { const it = b.items.find(i => i.id === x.id); if (it) { it.price = Math.round(+x.price * 100) / 100; if (x.mrpRef != null) it.mrpRef = +x.mrpRef; } }); save(); return list.length; },
-    async barItemExtra(id, recipe, photo) { const it = B().items.find(i => i.id === id); if (!it) return; if (recipe) it.recipe = recipe.map(r => ({ pid: r.pid, ml: +r.ml })); if (photo != null) it.photo = photo; save(); },
+    async barItemExtra(id, recipe, photo) { const it = B().items.find(i => i.id === id); if (!it) return; if (recipe) it.recipe = recipe.map(r => r.kitchenId ? { kitchenId: r.kitchenId, qty: +r.qty } : { pid: r.pid, ml: +r.ml }); if (photo != null) it.photo = photo; save(); },
     async barGuestPhotos(token) { const b = B(), t = b.tables.find(x => x.token === token); const m = {}; if (t) b.items.filter(i => i.tenantId === t.tenantId && i.available && i.photo).forEach(i => m[i.id] = i.photo); return m; },
     async barMemberSave(f) {
       const b = B(), ph = String(f.phone || '').replace(/\D/g, '').slice(-10); if (!(f.name || '').trim()) throw new Error('Enter the name'); if (ph.length < 10) throw new Error('Enter a 10-digit phone number');
@@ -589,3 +589,91 @@ const barTier = (g, cfg) => (BAR_TIERS(cfg).find(([, v]) => g.spent >= v) || ['M
       if (q > 0) for (const x of L) { if (q <= 0) break; const t = Math.min(x.qtyLeft, q); x.qtyLeft -= t; q -= t; } else if (q < 0) { const x = L.reverse().find(y => y.qtyLeft < y.qtyIn); if (x) x.qtyLeft = Math.min(x.qtyIn, x.qtyLeft - q); } });
   };
 })();
+
+/* =========================================================
+   Batch 3: kitchen, bookings, events, rooms & online orders, compliance
+   ========================================================= */
+const BAR_KIND_TXT = { table: 'Table', walkin: 'Walk-in', takeaway: 'Takeaway', zomato: 'Zomato', swiggy: 'Swiggy', event: 'Event' };
+(function () {
+  if (typeof CloudAPI === 'undefined') return;
+  const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; }, rpc = async (fn, a) => ok(await CloudAPI._client().rpc(fn, a)), ms = v => v ? Date.parse(v) : null;
+  const load2 = CloudAPI.barLoad;
+  Object.assign(CloudAPI, {
+    async barLoad(shopId) {
+      const B = await load2.call(this, shopId), cl = CloudAPI._client(), d0 = new Date(Date.now() - DAY).toISOString(), e0 = dk(Date.now() - 30 * DAY);
+      const [kitchen, bookings, events] = await Promise.all([
+        cl.from('bar_kitchen').select('*').eq('shop_id', shopId).order('name').then(ok),
+        cl.from('bar_bookings').select('*').eq('shop_id', shopId).gte('at', d0).order('at').limit(500).then(ok),
+        cl.from('bar_events').select('*').eq('shop_id', shopId).gte('day', e0).order('day', { ascending: false }).then(ok)]);
+      B.kitchen = kitchen.map(r => ({ id: r.id, name: r.name, unit: r.unit, qty: +r.qty, cost: +r.cost, minQty: +r.min_qty, active: r.active }));
+      B.bookings = bookings.map(r => ({ id: r.id, name: r.name, phone: r.phone, guests: r.guests, at: ms(r.at), tableId: r.table_id, status: r.status, note: r.note, by: r.member_id }));
+      B.events = events.map(r => ({ id: r.id, name: r.name, day: r.day, counterId: r.counter_id, note: r.note, active: r.active }));
+      return B;
+    },
+    barWalkin: (shopId, kind, name, eventId) => rpc('bar_walkin', { p_shop: shopId, p_kind: kind, p_name: name || '', p_event: eventId || null }),
+    barKitchenSave: f => rpc('bar_kitchen_save', { p: { id: f.id || '', shop_id: f.shopId, name: f.name, unit: f.unit || 'kg', cost: f.cost === '' || f.cost == null ? '' : +f.cost, min_qty: f.minQty === '' || f.minQty == null ? '' : +f.minQty, active: f.active !== false } }),
+    barKitchenMove: (id, kind, qty, cost, note) => rpc('bar_kitchen_move', { p_item: id, p_kind: kind, p_qty: +qty, p_cost: +cost || 0, p_note: note || '' }),
+    async barKitchenMoves(shopId) { return ok(await CloudAPI._client().from('bar_kitchen_moves').select('*').eq('shop_id', shopId).order('ts', { ascending: false }).limit(300)).map(r => ({ kitchenId: r.kitchen_id, kind: r.kind, qty: +r.qty, cost: +r.cost, note: r.note, by: r.member_id, ts: ms(r.ts) })); },
+    barBookingSave: f => rpc('bar_booking_save', { p: { id: f.id || '', shop_id: f.shopId, name: f.name, phone: f.phone || '', guests: +f.guests || 2, at: new Date(f.at).toISOString(), table_id: f.tableId || '', note: f.note || '' } }),
+    barBookingStatus: (id, st) => rpc('bar_booking_status', { p_id: id, p_status: st }),
+    barEventSave: f => rpc('bar_event_save', { p: { id: f.id || '', shop_id: f.shopId, name: f.name, day: f.day, note: f.note || '', active: f.active !== false } })
+  });
+})();
+(function () {
+  if (typeof DemoAPI === 'undefined') return;
+  const D = () => DemoAPI._db(), B = () => { const b = D()._bar; ['kitchen', 'kmoves', 'bookings', 'events'].forEach(k => b[k] = b[k] || []); return b; };
+  const save = () => { const b = D()._bar; if (b) b.rev = Date.now(); DemoAPI._save(); };
+  const me = () => (D().users || []).find(u => u.id === SES.userId) || { id: 'u0', role: 'owner', name: 'Owner' };
+  const writer = () => { if (me().role === 'auditor') throw new Error('Not allowed for your role'); };
+  const cl = x => JSON.parse(JSON.stringify(x)), load2 = DemoAPI.barLoad, hist2 = DemoAPI.barHistory, walk2 = DemoAPI.barWalkin, pay2 = DemoAPI.barPayment;
+  Object.assign(DemoAPI, {
+    async barLoad(shopId) {
+      const r = await load2.call(this, shopId), b = B();
+      r.kitchen = cl(b.kitchen.filter(k => k.shopId === shopId)); r.bookings = cl(b.bookings.filter(k => k.shopId === shopId && k.at >= Date.now() - DAY).sort((a, c) => a.at - c.at));
+      r.events = cl(b.events.filter(e => e.shopId === shopId).sort((a, c) => a.day < c.day ? 1 : -1)); return r;
+    },
+    async barHistory(shopId, from, to) { const r = await hist2.call(this, shopId, from, to), b = B(); r.sessions.forEach(s => { const t = b.tables.find(x => x.id === s.tableId) || {}; s.tableName = t.name || ''; s.tableKind = t.kind || 'table'; s.eventId = t.eventId || null; }); return r; },
+    async barWalkin(shopId, kind, name, eventId) {
+      writer(); if (!['zomato', 'swiggy', 'event'].includes(kind)) return walk2.call(this, shopId, kind, name);
+      const b = B(), ev = kind === 'event' && b.events.find(e => e.id === eventId); if (kind === 'event' && !ev) throw new Error('Event not found');
+      const n = b.tables.filter(t => t.shopId === shopId && t.kind === kind).length + 1, t = { id: uid('tb'), tenantId: SES.tenantId, shopId, name: (kind === 'event' ? ev.name.slice(0, 20) + ' #' : kind === 'zomato' ? 'Zomato ' : 'Swiggy ') + n + (name ? ' · ' + name : ''), seats: 1, area: '', kind, token: uid('tk'), status: 'free', waiterId: null, active: true, sort: 1000 + n, counterId: ev ? ev.counterId : null, eventId: ev ? ev.id : null };
+      b.tables.push(t); save(); return t.id;
+    },
+    async barKitchenSave(f) {
+      writer(); const b = B(); if (!(f.name || '').trim()) throw new Error('Enter the item name'); if (b.kitchen.some(k => k.shopId === f.shopId && k.name.toLowerCase() === f.name.trim().toLowerCase() && k.id !== f.id)) throw new Error('This kitchen item already exists');
+      let k = f.id && b.kitchen.find(x => x.id === f.id); if (!k) { k = { id: uid('kc'), shopId: f.shopId, qty: 0, active: true }; b.kitchen.push(k); }
+      Object.assign(k, { name: f.name.trim(), unit: f.unit || 'kg', cost: f.cost === '' || f.cost == null ? (k.cost || 0) : +f.cost, minQty: f.minQty === '' || f.minQty == null ? (k.minQty || 0) : +f.minQty, active: f.active !== false }); save(); return k.id;
+    },
+    async barKitchenMove(id, kind, qty, cost, note) {
+      writer(); const b = B(), k = b.kitchen.find(x => x.id === id); qty = +qty; if (!k) throw new Error('Kitchen item not found'); if (!(qty >= 0) || (kind !== 'count' && !qty)) throw new Error('Enter the quantity');
+      const d = kind === 'purchase' ? qty : kind === 'waste' ? -qty : qty - k.qty; k.qty = Math.round((k.qty + d) * 1000) / 1000; if (kind === 'purchase' && +cost > 0) k.cost = Math.round(+cost / qty * 100) / 100;
+      b.kmoves.push({ kitchenId: id, shopId: k.shopId, kind, qty: d, cost: +cost || 0, note: note || '', by: me().id, ts: Date.now() }); save();
+    },
+    async barKitchenMoves(shopId) { return cl(B().kmoves.filter(m => m.shopId === shopId).sort((a, c) => c.ts - a.ts)); },
+    async barBookingSave(f) {
+      const b = B(); if (!(f.name || '').trim()) throw new Error('Enter the guest name'); if (!f.at) throw new Error('Choose the date and time');
+      let k = f.id && b.bookings.find(x => x.id === f.id); if (!k) { k = { id: uid('bk'), shopId: f.shopId, status: 'booked', by: me().id }; b.bookings.push(k); }
+      Object.assign(k, { name: f.name.trim(), phone: String(f.phone || '').replace(/\D/g, ''), guests: Math.max(1, +f.guests || 2), at: new Date(f.at).getTime(), tableId: f.tableId || null, note: f.note || '' }); save(); return k.id;
+    },
+    async barBookingStatus(id, st) { const k = B().bookings.find(x => x.id === id); if (k) k.status = st; save(); },
+    async barEventSave(f) {
+      writer(); const b = B(); if (!(f.name || '').trim() || !f.day) throw new Error('Enter the event name and date');
+      let e = f.id && b.events.find(x => x.id === f.id);
+      if (!e) { const c = { id: uid('bc'), shopId: f.shopId, name: 'Event · ' + f.name.trim() + ' · ' + f.day, active: true, at: Date.now() }; b.counters.push(c); e = { id: uid('ev'), shopId: f.shopId, counterId: c.id }; b.events.push(e); }
+      Object.assign(e, { name: f.name.trim(), day: f.day, note: f.note || '', active: f.active !== false }); const c = b.counters.find(x => x.id === e.counterId); if (c) c.active = e.active; save(); return e.id;
+    },
+    async barPayment(sessionId, paymentId, action, f = {}, code) { if (action === 'add' && f.mode === 'Room' && !String(f.ref || '').trim()) throw new Error('Enter the room number'); return pay2.call(this, sessionId, paymentId, action, f, code); }
+  });
+  // food recipes take kitchen stock; liquor is blocked on dry days and outside bar hours
+  const stock2 = DemoAPI._barStock;
+  DemoAPI._barStock = function (o, sg) {
+    const b = B(), cfg = (b.cfg || {})[o.shopId] || {};
+    if (sg > 0 && o.items.some(i => BAR_LIQ(i.kind))) barLiquorOk(cfg);
+    stock2(o, sg);
+    o.items.filter(i => !BAR_LIQ(i.kind) || i.kind === 'cocktail').forEach(i => ((b.items.find(x => x.id === i.itemId) || {}).recipe || []).filter(r => r.kitchenId).forEach(r => { const k = b.kitchen.find(x => x.id === r.kitchenId); if (k) k.qty = Math.round((k.qty - sg * i.qty * r.qty) * 1000) / 1000; }));
+  };
+})();
+function barLiquorOk(cfg) {
+  if ((cfg.dry_days || []).includes(dk(Date.now()))) throw new Error('Today is a dry day — liquor cannot be sold');
+  if (cfg.hours_lock && cfg.open_time && cfg.close_time) { const hm = new Date().toTimeString().slice(0, 5), o = cfg.open_time, c = cfg.close_time; if (!(o <= c ? hm >= o && hm < c : hm >= o || hm < c)) throw new Error(`The bar is closed now (open ${o} to ${c}) — liquor cannot be sold`); }
+}

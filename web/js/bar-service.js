@@ -21,7 +21,7 @@ const waWish = g => { const c = BAR.cfg || {}, txt = (c.bday_offer || 'Happy {oc
 
 /* ---------- walk-in / takeaway ---------- */
 function walkinModal(kind) {
-  modal(`<h2>${kind === 'takeaway' ? t('Takeaway order') : t('Walk-in order')}</h2><label class="f">${t('Guest name (optional)')}</label><input id="wkn" placeholder="${t('e.g. Ravi')}">
+  modal(`<h2>${kind === 'takeaway' ? t('Takeaway order') : kind === 'zomato' ? t('Zomato order') : kind === 'swiggy' ? t('Swiggy order') : t('Walk-in order')}</h2><label class="f">${['zomato', 'swiggy'].includes(kind) ? t('Order ID') : t('Guest name (optional)')}</label><input id="wkn" placeholder="${t('e.g. Ravi')}">
    <p class="small mute">${t('A ticket is opened like a table. It goes away by itself when the bill is closed.')}</p>
    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="wkx">${t('Cancel')}</button><button class="btn p" id="wkok">${t('Start order')}</button></div>`);
   $('#wkx').onclick = closeModal;
@@ -136,11 +136,11 @@ function mrpRates() {
   const L = BAR.items.filter(i => (i.kind === 'peg' || i.kind === 'bottle') && prodById(i.pid));
   const draw = () => {
     modal(`<h2>${t('Rates from MRP')}</h2><p class="small mute">${t('Price = MRP for the ml served + your markup, rounded.')}</p>
-     <div class="row" style="gap:8px"><label class="small">${t('Markup %')}</label><input id="mkp" type="number" value="${mk}" style="width:90px"><label class="small">${t('Round to ₹')}</label><select id="mks" style="width:auto">${[1, 5, 10].map(x => `<option ${x === step ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+     <div class="row" style="gap:8px"><label class="small">${t('Markup %')}</label><input id="mkp" type="number" value="${mk}" style="width:90px"><button class="btn sm" id="mkpv">${t('Show new prices')}</button><label class="small">${t('Round to ₹')}</label><select id="mks" style="width:auto">${[1, 5, 10].map(x => `<option ${x === step ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
      <div class="tbl" style="max-height:46vh;overflow:auto;margin-top:8px"><table><tr><th></th><th>${t('Item')}</th><th class="r">MRP</th><th class="r">${t('Now')}</th><th class="r">${t('New')}</th></tr>
       ${L.map(i => { const n = liqPrice(i, mk, step); return `<tr><td><input type="checkbox" data-mrc="${i.id}" checked style="width:auto"></td><td class="small">${esc(i.name)}</td><td class="r small">${inr(prodById(i.pid).mrp)}</td><td class="r">${inr(i.price)}</td><td class="r b" style="color:${n > i.price ? 'var(--ok)' : n < i.price ? 'var(--bad)' : 'inherit'}">${inr(n)}</td></tr>`; }).join('')}</table></div>
      <div class="row" style="justify-content:flex-end;gap:6px;margin-top:12px"><button class="btn" id="mkx">${t('Cancel')}</button><button class="btn p" id="mkok">${t('Apply to ticked items')}</button></div>`);
-    $('#mkp').onchange = e => { mk = +e.target.value || 0; draw(); }; $('#mks').onchange = e => { step = +e.target.value; draw(); };
+    $('#mkp').oninput = e => { mk = +e.target.value || 0; }; $('#mkpv').onclick = draw; $('#mks').onchange = e => { step = +e.target.value; draw(); };
     $('#mkx').onclick = closeModal;
     $('#mkok').onclick = () => { const ids = $$('[data-mrc]').filter(c => c.checked).map(c => c.dataset.mrc); act($('#mkok'), async () => { await API.barItemPrices(L.filter(i => ids.includes(i.id)).map(i => ({ id: i.id, price: liqPrice(i, mk, step), mrpRef: prodById(i.pid).mrp }))); await API.barSaveSettings(BAR.shopId, { ...BAR.cfg, markup: mk }); }, t('Prices updated')).then(r => { if (r) { closeModal(); VIEWS.barmenu(); } }); };
   };

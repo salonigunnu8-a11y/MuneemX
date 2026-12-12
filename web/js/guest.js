@@ -46,7 +46,8 @@ function gMenu() {
   const V = G.v, kinds = Object.keys(GK).filter(k => V.items.some(i => i.kind === k));
   const L = V.items.filter(i => (G.kind === 'all' || i.kind === G.kind) && (!G.q || (i.name + ' ' + i.category).toLowerCase().includes(G.q.toLowerCase())));
   const groups = [...new Set(L.map(i => i.kind + '|' + (i.category || '')))];
-  return `${V.bar.cfg && V.bar.cfg.welcome ? `<p class="gwel">${esc(V.bar.cfg.welcome)}</p>` : ''}
+  const cf = V.bar.cfg || {}, age = cf.age_note ?? 'Liquor is served only to guests of legal drinking age. Please carry an ID.';
+  return `${cf.welcome ? `<p class="gwel">${esc(cf.welcome)}</p>` : ''}${age && V.items.some(i => ['peg', 'bottle', 'cocktail'].includes(i.kind)) ? `<p class="gwel" style="font-size:12px;opacity:.8">🔞 ${esc(age)}</p>` : ''}
    <input id="gq" class="gsearch" placeholder="Search the menu" value="${esc(G.q)}">
    <div class="gkinds"><button data-gk="all" class="${G.kind === 'all' ? 'on' : ''}">All</button>${kinds.map(k => `<button data-gk="${k}" class="${G.kind === k ? 'on' : ''}">${GK[k]}</button>`).join('')}</div>
    ${groups.map(gk => { const [k, c] = gk.split('|'); return `<h3 class="gcat">${GK[k]}${c ? ' · ' + esc(c) : ''}</h3>${L.filter(i => i.kind === k && (i.category || '') === c).map(i => `<div class="gitem${(G.photos || {})[i.id] ? ' hasph' : ''}">${(G.photos || {})[i.id] ? `<img class="gph" src="${G.photos[i.id]}" alt="" loading="lazy">` : ''}
