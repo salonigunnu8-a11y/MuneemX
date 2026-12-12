@@ -4,13 +4,13 @@
    leakage & approvals register, owner code.  Ticket station (BOT / KOT).  Fuller bill + bill settings.
    ========================================================= */
 'use strict';
-const LOG_TXT = { cancel: 'Order voided after sending', discount: 'Discount', short_close: 'Bill closed short', payment_removed: 'Payment removed', reprint: 'Bill printed again', prebill: 'Pre-bill printed', shift_short: 'Cash short at hand-over', count_short: 'Count short beyond spillage' };
+const LOG_TXT = { item_rejected: 'QR line rejected', table_move: 'Table moved', join: 'Tables joined', drain: 'Drained', tab_over: 'Tab over limit', cancel: 'Order voided after sending', discount: 'Discount', short_close: 'Bill closed short', payment_removed: 'Payment removed', reprint: 'Bill printed again', prebill: 'Pre-bill printed', shift_short: 'Cash short at hand-over', count_short: 'Count short beyond spillage' };
 const LIQ_NAME = [['brand', 'Brand name (Royal Stag 60 ml)'], ['type', 'Type only (Whisky 60 ml)'], ['one', 'One line “Liquor”']];
 
 /* ---------- bill (replaces the batch-0 bill) ---------- */
 function barBillHTML(s, tb, forPrint, pre) {
   const cfg = BAR.cfg || {}, T = barTotals(s, BAR.orders, BAR.payments, cfg), mode = cfg.liq_name || 'brand', sh = shopById(s.shopId) || {};
-  const nm = i => { if (!BAR_LIQ(i.kind) || mode === 'brand') return i.name; const p = prodById(i.pid) || {}; return (p.category || t('Liquor')) + (i.kind === 'peg' ? ' ' + (i.ml || 30) + ' ml' : ' · ' + t('bottle')); };
+  const nm = i => { if (!BAR_LIQ(i.kind) || i.kind === 'cocktail' || mode === 'brand') return i.name; const p = prodById(i.pid) || {}; return (p.category || t('Liquor')) + (i.kind === 'peg' ? ' ' + (i.ml || 30) + ' ml' : ' · ' + t('bottle')); };
   const its = {}; bOrders(s.id).filter(o => o.status !== 'cancelled').forEach(o => o.items.forEach(i => { if (mode === 'one' && BAR_LIQ(i.kind)) return; const n = nm(i), k = n + '|' + i.price; (its[k] = its[k] || { ...i, name: n, qty: 0 }).qty += i.qty; }));
   const L = Object.values(its), P = bPays(s.id).filter(p => p.status === 'confirmed'), ids = [cfg.gstin && 'GSTIN ' + cfg.gstin, cfg.vat_tin && 'VAT TIN ' + cfg.vat_tin, cfg.fssai && 'FSSAI ' + cfg.fssai].filter(Boolean);
   const vat = +cfg.liquor_tax_pct || 0, gst = +cfg.food_tax_pct || 0, incl = !!cfg.prices_incl_tax, left = Math.max(0, T.total - T.paid);
@@ -69,12 +69,12 @@ const barPids = () => [...new Set([...BAR.items.filter(i => BAR_LIQ(i.kind) && i
 VIEWS.barstock = function () {
   barGate(() => {
     const own = role() === 'owner'; SUB.bk = SUB.bk || 'counters';
-    const tabs = [['counters', 'Counters & slips'], ['count', 'Night count'], ['shift', 'Shift hand-over'], ['leak', 'Leakage & approvals'], ...(own ? [['code', 'Owner code']] : [])];
+    const tabs = [['counters', 'Counters & slips'], ['count', 'Night count'], ['register', 'Bar register'], ['drain', 'Drain register'], ['beer', 'Beer batches'], ['shift', 'Shift hand-over'], ['leak', 'Leakage & approvals'], ...(own ? [['code', 'Owner code']] : [])];
     if (!tabs.some(x => x[0] === SUB.bk)) SUB.bk = 'counters';
     $('#view').innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<a data-bk="${k}" class="${SUB.bk === k ? 'on' : ''}">${t(l)}</a>`).join('')}</div><div id="bkv"></div>`;
     $$('[data-bk]').forEach(a => a.onclick = () => { SUB.bk = a.dataset.bk; VIEWS.barstock(); });
     clearInterval(window._ocTimer);
-    ({ counters: bkCounters, count: bkCount, shift: bkShift, leak: bkLeak, code: bkCode })[SUB.bk]();
+    ({ counters: bkCounters, count: bkCount, register: bkRegister, drain: bkDrain, beer: bkBeer, shift: bkShift, leak: bkLeak, code: bkCode })[SUB.bk]();
   });
 };
 function bkCounters() {
@@ -174,13 +174,13 @@ async function bkShift() {
 function bkLeak() {
   const B = BAR; SUB.lf = SUB.lf || dk(Date.now() - 6 * DAY); SUB.lt = SUB.lt || dk(Date.now());
   const a = d0of(SUB.lf), b = d0of(SUB.lt) + DAY, L = (B.log || []).filter(x => x.ts >= a && x.ts < b), kinds = Object.keys(LOG_TXT);
-  const by = {}; L.filter(x => !['prebill'].includes(x.kind)).forEach(x => { const k = x.by || '—', r = by[k] = by[k] || { n: 0, amt: 0, code: 0 }; r.n++; if (x.kind !== 'count_short') r.amt += x.amount; if (x.byCode) r.code++; });
+  const by = {}; L.filter(x => !['prebill'].includes(x.kind)).forEach(x => { const k = x.by || '—', r = by[k] = by[k] || { n: 0, amt: 0, code: 0 }; r.n++; if (!['count_short', 'drain'].includes(x.kind)) r.amt += x.amount; if (x.byCode) r.code++; });
   $('#bkv').innerHTML = `<div class="row wrap" style="gap:8px;margin-bottom:12px"><input type="date" id="lf" value="${SUB.lf}" style="width:auto"><span class="mute">→</span><input type="date" id="lt" value="${SUB.lt}" style="width:auto"><span class="sp"></span><button class="btn sm" id="lx">${t('Excel')}</button></div>
-   <div class="grid g4">${kinds.filter(k => k !== 'prebill').map(k => { const X = L.filter(x => x.kind === k); return `<div class="card kpi"><div class="l">${t(LOG_TXT[k])}</div><div class="v">${X.length}</div><div class="s">${k === 'count_short' ? sum(X, x => x.amount) + ' ml' : inr(sum(X, x => x.amount))}</div></div>`; }).join('')}</div>
+   <div class="grid g4">${kinds.filter(k => !['prebill', 'table_move', 'join'].includes(k)).map(k => { const X = L.filter(x => x.kind === k); return `<div class="card kpi"><div class="l">${t(LOG_TXT[k])}</div><div class="v">${X.length}</div><div class="s">${['count_short', 'drain'].includes(k) ? sum(X, x => x.amount) + ' ml' : inr(sum(X, x => x.amount))}</div></div>`; }).join('')}</div>
    <div class="grid g2" style="margin-top:14px"><div class="card"><h3>${t('By person')}</h3><div class="tbl"><table><tr><th>${t('Staff')}</th><th class="r">${t('Events')}</th><th class="r">${t('Amount')}</th><th class="r">${t('With owner code')}</th></tr>${Object.entries(by).sort((x, y) => y[1].amt - x[1].amt).map(([k, r]) => `<tr><td>${esc(uName(k) || '—')}</td><td class="r">${r.n}</td><td class="r">${inr(r.amt)}</td><td class="r">${r.code}</td></tr>`).join('') || `<tr><td colspan="4" class="empty">${t('Nothing in these dates')}</td></tr>`}</table></div></div>
-   <div class="card"><h3>🔐 ${t('Owner code register')}</h3><p class="small mute">${t('Every action approved with the owner code, and every one the owner did himself.')}</p><div class="tbl"><table><tr><th>${t('When')}</th><th>${t('What')}</th><th>${t('By')}</th></tr>${L.filter(x => ['cancel', 'discount', 'short_close', 'payment_removed', 'count_short'].includes(x.kind)).slice(0, 80).map(x => `<tr><td class="small">${dtm(x.ts)}</td><td class="small">${t(LOG_TXT[x.kind] || x.kind)}</td><td class="small">${esc(uName(x.by))} ${x.byCode ? '<span class="badge warn">' + t('code') + '</span>' : '<span class="badge">' + t('owner') + '</span>'}</td></tr>`).join('') || `<tr><td colspan="3" class="empty">—</td></tr>`}</table></div></div></div>
+   <div class="card"><h3>🔐 ${t('Owner code register')}</h3><p class="small mute">${t('Every action approved with the owner code, and every one the owner did himself.')}</p><div class="tbl"><table><tr><th>${t('When')}</th><th>${t('What')}</th><th>${t('By')}</th></tr>${L.filter(x => ['cancel', 'discount', 'short_close', 'payment_removed', 'count_short', 'drain', 'tab_over'].includes(x.kind)).slice(0, 80).map(x => `<tr><td class="small">${dtm(x.ts)}</td><td class="small">${t(LOG_TXT[x.kind] || x.kind)}</td><td class="small">${esc(uName(x.by))} ${x.byCode ? '<span class="badge warn">' + t('code') + '</span>' : '<span class="badge">' + t('owner') + '</span>'}</td></tr>`).join('') || `<tr><td colspan="3" class="empty">—</td></tr>`}</table></div></div></div>
    <div class="card" style="margin-top:14px"><h3>${t('All events')}</h3><div class="tbl"><table><tr><th>${t('When')}</th><th>${t('Event')}</th><th>${t('Detail')}</th><th class="r">${t('Amount')}</th><th>${t('By')}</th></tr>
-    ${L.map(x => `<tr><td class="small">${dtm(x.ts)}</td><td><span class="badge ${['cancel', 'short_close', 'shift_short', 'count_short', 'payment_removed'].includes(x.kind) ? 'bad' : 'warn'}">${t(LOG_TXT[x.kind] || x.kind)}</span></td><td class="small">${esc(x.detail)}</td><td class="r">${x.kind === 'count_short' ? x.amount + ' ml' : inr(x.amount)}</td><td class="small">${esc(uName(x.by))}${x.byCode ? ' 🔐' : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="empty">${t('No leakage events — good!')}</td></tr>`}</table></div></div>`;
+    ${L.map(x => `<tr><td class="small">${dtm(x.ts)}</td><td><span class="badge ${['cancel', 'short_close', 'shift_short', 'count_short', 'payment_removed'].includes(x.kind) ? 'bad' : 'warn'}">${t(LOG_TXT[x.kind] || x.kind)}</span></td><td class="small">${esc(x.detail)}</td><td class="r">${['count_short', 'drain'].includes(x.kind) ? x.amount + ' ml' : inr(x.amount)}</td><td class="small">${esc(uName(x.by))}${x.byCode ? ' 🔐' : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="empty">${t('No leakage events — good!')}</td></tr>`}</table></div></div>`;
   $('#lf').onchange = e => { SUB.lf = e.target.value; bkLeak(); }; $('#lt').onchange = e => { SUB.lt = e.target.value; bkLeak(); };
   $('#lx').onclick = () => downloadBlob(xlsxBlob([{ name: 'Leakage', rows: [['When', 'Event', 'Detail', 'Amount', 'By', 'Owner code'], ...L.map(x => [dtm(x.ts), LOG_TXT[x.kind] || x.kind, x.detail, x.amount, uName(x.by), x.byCode ? 'yes' : ''])] }]), `bar-leakage-${SUB.lf}-to-${SUB.lt}.xlsx`);
 }

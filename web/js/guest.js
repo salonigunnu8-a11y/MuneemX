@@ -6,7 +6,7 @@
 const GQ = new URLSearchParams(location.search), TOKEN = GQ.get('t') || '';
 const GAPI = (!GQ.has('demo') && MX_CONFIG.supabaseUrl && MX_CONFIG.supabaseAnonKey) ? CloudAPI : DemoAPI;
 const G = { v: null, tab: 'menu', kind: 'all', q: '', cart: {}, err: '', name: lsGet('mx-guest-name', ''), busy: false, stars: {}, lastSt: {} };
-const GK = { peg: '🥃 Pegs', bottle: '🍾 Bottles', food: '🍽️ Food', snack: '🍟 Snacks', drink: '🥤 Drinks' };
+const GK = { peg: '🥃 Pegs', bottle: '🍾 Bottles', cocktail: '🍸 Cocktails', food: '🍽️ Food', snack: '🍟 Snacks', drink: '🥤 Drinks' };
 const STEPS = [['new', 'Received'], ['accepted', 'Preparing'], ['ready', 'Ready'], ['served', 'Served']];
 const gi = id => G.v.items.find(i => i.id === id);
 const gPrice = i => i.offer_pct ? Math.round(i.price * (100 - i.offer_pct)) / 100 : i.price;
@@ -14,6 +14,7 @@ const gPrice = i => i.offer_pct ? Math.round(i.price * (100 - i.offer_pct)) / 10
 async function gLoad(quiet) {
   try {
     G.v = await GAPI.barGuestView(TOKEN); G.err = '';
+    if (!G.photos && GAPI.barGuestPhotos) { G.photos = {}; GAPI.barGuestPhotos(TOKEN).then(m => { G.photos = m || {}; if (Object.keys(G.photos).length && !$('#modal').innerHTML) gRender(); }).catch(() => { }); }
     // tell the guest when an order becomes ready
     (G.v.orders || []).forEach(o => { if (G.lastSt[o.no] && G.lastSt[o.no] !== o.status && o.status === 'ready') { toast(`Order #${o.no} is ready — coming to your table`, 'ok'); try { navigator.vibrate && navigator.vibrate(200); } catch (e) { } } G.lastSt[o.no] = o.status; });
   } catch (e) { G.err = errText(e); }
@@ -48,7 +49,7 @@ function gMenu() {
   return `${V.bar.cfg && V.bar.cfg.welcome ? `<p class="gwel">${esc(V.bar.cfg.welcome)}</p>` : ''}
    <input id="gq" class="gsearch" placeholder="Search the menu" value="${esc(G.q)}">
    <div class="gkinds"><button data-gk="all" class="${G.kind === 'all' ? 'on' : ''}">All</button>${kinds.map(k => `<button data-gk="${k}" class="${G.kind === k ? 'on' : ''}">${GK[k]}</button>`).join('')}</div>
-   ${groups.map(gk => { const [k, c] = gk.split('|'); return `<h3 class="gcat">${GK[k]}${c ? ' · ' + esc(c) : ''}</h3>${L.filter(i => i.kind === k && (i.category || '') === c).map(i => `<div class="gitem">
+   ${groups.map(gk => { const [k, c] = gk.split('|'); return `<h3 class="gcat">${GK[k]}${c ? ' · ' + esc(c) : ''}</h3>${L.filter(i => i.kind === k && (i.category || '') === c).map(i => `<div class="gitem${(G.photos || {})[i.id] ? ' hasph' : ''}">${(G.photos || {})[i.id] ? `<img class="gph" src="${G.photos[i.id]}" alt="" loading="lazy">` : ''}
      <div class="gi"><div class="gin"><span class="vdot ${i.veg ? 'v' : 'nv'}"></span>${esc(i.name)}</div>${i.note ? `<div class="gnote">${esc(i.note)}</div>` : ''}
       <div class="gpr">${i.offer_pct ? `<s>${inr(i.price)}</s> <b>${inr(gPrice(i))}</b> <span class="goff">${i.offer_pct}% off</span>` : `<b>${inr(i.price)}</b>`}</div></div>
      ${G.cart[i.id] ? `<div class="gqty"><button data-ga="${i.id}|-1">−</button><b>${G.cart[i.id]}</b><button data-ga="${i.id}|1">+</button></div>` : `<button class="gadd" data-ga="${i.id}|1">ADD</button>`}</div>`).join('')}`; }).join('') || '<p class="mute" style="text-align:center;padding:30px">Nothing matches.</p>'}

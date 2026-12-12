@@ -390,3 +390,4 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .ticket hr{border:0;border-top:1px dashed var(--line);margin:6px 0}
 .stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .ocard.fresh{box-shadow:0 0 0 2px var(--warn)}
+.oits .rej{padding:0 6px;min-height:22px;line-height:20px;color:var(--bad)}

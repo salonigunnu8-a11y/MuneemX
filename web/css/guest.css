@@ -34,3 +34,5 @@ body.guest{background:var(--bg);margin:0;min-height:100vh}
 .gsteps div.on{color:var(--ink);font-weight:700}.gsteps div.on i,.gsteps div.on::before{background:var(--brand)!important}
 .gempty{text-align:center;padding:40px 10px;font-size:40px}.gempty p,.gempty h2{font-size:15px}
 .gstar{background:none;border:0;font-size:28px;color:var(--line);padding:0 2px;cursor:pointer}.gstar.on{color:#f59e0b}
+.gitem.hasph{align-items:center}
+.gph{width:76px;height:76px;object-fit:cover;border-radius:12px;flex:0 0 76px;margin-right:10px}
