@@ -21,6 +21,8 @@ const NAV = [
   { k: 'bartables', t: 'Tables & QR', i: 'qr', roles: ['owner', 'manager'], mod: 'bar' },
   { k: 'barmenu', t: 'Bar Menu & Offers', i: 'book', roles: ['owner', 'manager'], mod: 'bar' },
   { k: 'housekeeping', t: 'Housekeeping', i: 'check', roles: ['owner', 'manager', 'waiter', 'housekeeping'], mod: 'bar' },
+  { k: 'barstation', t: 'Ticket Station', i: 'receipt', roles: ['owner', 'manager'], mod: 'bar' },
+  { k: 'barstock', t: 'Bar Stock & Control', i: 'target', roles: ['owner', 'manager'], mod: 'bar' },
   { k: 'barreports', t: 'Bar Reports', i: 'chart', roles: ['owner', 'manager'], mod: 'bar' },
   { k: 'inventory', t: 'Inventory', i: 'box', roles: ['owner', 'manager'] },
   { k: 'parcha', t: 'Daily Parcha', i: 'book', roles: ['owner', 'manager'] , mod: 'shop' },

@@ -383,3 +383,10 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .qprint img{width:55mm;height:55mm;margin:4mm auto;display:block}.qprint .qb{font-size:18px;font-weight:800}.qprint .qs{font-size:12px}.qprint .qt{font-size:22px;font-weight:800}.qprint .qh{font-size:12px;margin-top:2mm}
 .hbars{display:flex;align-items:flex-end;gap:3px;height:80px}.hbars div{display:flex;flex-direction:column;align-items:center;flex:1}.hbars span{display:block;width:100%;background:var(--brand);border-radius:3px 3px 0 0}.hbars i{font-size:9px;font-style:normal;color:var(--mute)}
 @media (max-width:760px){.board{grid-template-columns:1fr}.floor{grid-template-columns:repeat(2,1fr)}}
+/* bar batch 1: owner code box, tickets */
+.ocodebox{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:400;display:flex;align-items:center;justify-content:center;padding:16px}
+.ocodebox .card{width:100%;max-width:360px}
+.ticket{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.ticket hr{border:0;border-top:1px dashed var(--line);margin:6px 0}
+.stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ocard.fresh{box-shadow:0 0 0 2px var(--warn)}

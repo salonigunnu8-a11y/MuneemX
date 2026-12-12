@@ -14,15 +14,6 @@ function barOfferNow(offers, shopId, kind, at = Date.now()) {
     && (o.days || []).includes(day) && (!o.dateFrom || ymd >= o.dateFrom) && (!o.dateTo || ymd <= o.dateTo)
     && (o.start <= o.end ? hm >= o.start && hm < o.end : hm >= o.start || hm < o.end)).sort((a, b) => b.pct - a.pct)[0] || null;
 }
-function barTotals(sess, orders, payments, cfg) {
-  const its = [].concat(...orders.filter(o => o.sessionId === sess.id && o.status !== 'cancelled').map(o => o.items));
-  const liq = sum(its.filter(i => BAR_LIQ(i.kind)), i => i.qty * i.price), fd = sum(its.filter(i => !BAR_LIQ(i.kind)), i => i.qty * i.price);
-  const disc = Math.min(sess.discount || 0, liq + fd), sub = liq + fd - disc, c = cfg || {};
-  const sv = Math.round(sub * (+c.service_pct || 0)) / 100;
-  const tx = Math.round((Math.max(liq - Math.min(disc, liq), 0) * (+c.liquor_tax_pct || 0) + Math.max(fd - Math.max(disc - liq, 0), 0) * (+c.food_tax_pct || 0))) / 100;
-  const paid = sum(payments.filter(p => p.sessionId === sess.id && p.status === 'confirmed'), p => p.amount);
-  return { liquor: liq, food: fd, discount: disc, service: sv, tax: tx, total: Math.round(sub + sv + tx), paid };
-}
 
 /* ---------------- cloud ---------------- */
 (function () {
@@ -30,13 +21,13 @@ function barTotals(sess, orders, payments, cfg) {
   const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; };
   const rpc = async (fn, args) => ok(await CloudAPI._client().rpc(fn, args));
   const ms = v => v ? Date.parse(v) : null;
-  const mT = r => ({ id: r.id, shopId: r.shop_id, name: r.name, seats: r.seats, area: r.area, token: r.token, status: r.status, waiterId: r.waiter_id, sort: r.sort });
+  const mT = r => ({ id: r.id, shopId: r.shop_id, name: r.name, seats: r.seats, area: r.area, token: r.token, status: r.status, waiterId: r.waiter_id, sort: r.sort, counterId: r.counter_id || null });
   const mI = r => ({ id: r.id, shopId: r.shop_id, kind: r.kind, name: r.name, category: r.category, pid: r.product_id, ml: r.ml, price: +r.price, veg: r.veg, available: r.available, stock: r.stock, note: r.note, sort: r.sort });
   const mO = r => ({ id: r.id, shopId: r.shop_id, name: r.name, kind: r.kind, applies: r.applies, pct: +r.pct, days: r.days || [], start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), dateFrom: r.date_from, dateTo: r.date_to, banner: r.banner, active: r.active });
-  const mS = r => ({ id: r.id, shopId: r.shop_id, tableId: r.table_id, status: r.status, guests: r.guests, waiterId: r.waiter_id, liquor: +r.liquor, food: +r.food, discount: +r.discount, service: +r.service, tax: +r.tax, total: +r.total, paid: +r.paid, splitN: r.split_n, openedAt: ms(r.opened_at), closedAt: ms(r.closed_at) });
+  const mS = r => ({ id: r.id, shopId: r.shop_id, tableId: r.table_id, status: r.status, guests: r.guests, waiterId: r.waiter_id, liquor: +r.liquor, food: +r.food, discount: +r.discount, service: +r.service, tax: +r.tax, total: +r.total, paid: +r.paid, tip: +r.tip || 0, svcTax: +r.svc_tax || 0, splitN: r.split_n, openedAt: ms(r.opened_at), closedAt: ms(r.closed_at) });
   const mOr = r => ({ id: r.id, sessionId: r.session_id, tableId: r.table_id, no: r.no, status: r.status, source: r.source, guestName: r.guest_name, note: r.note, by: r.member_id, at: ms(r.created_at), upd: ms(r.updated_at),
     items: (r.bar_order_items || []).map(i => ({ itemId: i.item_id, kind: i.kind, name: i.name, pid: i.product_id, ml: i.ml, qty: i.qty, base: +i.base_price, price: +i.price, offer: i.offer })) });
-  const mP = r => ({ id: r.id, sessionId: r.session_id, amount: +r.amount, mode: r.mode, payer: r.payer, ref: r.ref, status: r.status, by: r.member_id, at: ms(r.created_at) });
+  const mP = r => ({ id: r.id, sessionId: r.session_id, amount: +r.amount, mode: r.mode, payer: r.payer, ref: r.ref, status: r.status, tip: +r.tip || 0, by: r.member_id, at: ms(r.created_at) });
   const mR = r => ({ id: r.id, sessionId: r.session_id, table: r.table_name, rating: r.rating, food: r.food, service: r.service, ambience: r.ambience, comment: r.comment, name: r.name, at: ms(r.created_at) });
   const mK = r => ({ id: r.id, shopId: r.shop_id, title: r.title, area: r.area, tableId: r.table_id, repeat: r.repeat, status: r.status, assigned: r.assigned_to, day: r.day, doneAt: ms(r.done_at), doneBy: r.done_by, note: r.note, at: ms(r.created_at) });
   async function sessionsWith(build) {
@@ -83,10 +74,7 @@ function barTotals(sess, orders, payments, cfg) {
     barOfferSave: f => rpc('bar_offer_save', { p: { id: f.id || '', shop_id: f.shopId || '', name: f.name, kind: f.kind, applies: f.applies, pct: +f.pct, days: f.days, start_time: f.start, end_time: f.end, date_from: f.dateFrom || '', date_to: f.dateTo || '', banner: f.banner || '', active: f.active !== false } }),
     barOfferDelete: id => rpc('bar_offer_delete', { p_id: id }),
     barStaffOrder: (tableId, items, note) => rpc('bar_staff_order', { p_table: tableId, p_items: items.map(i => ({ item_id: i.id, qty: i.qty })), p_note: note || '' }),
-    barOrderMove: (id, status) => rpc('bar_order_move', { p_order: id, p_status: status }),
     barAssignWaiter: (tableId, memberId) => rpc('bar_assign_waiter', { p_table: tableId, p_member: memberId || null }),
-    barSession: (id, action, value) => rpc('bar_session_action', { p_session: id, p_action: action, p_value: value == null ? null : +value }),
-    barPayment: (sessionId, paymentId, action, f = {}) => rpc('bar_payment', { p_session: sessionId || null, p_payment: paymentId || null, p_action: action, p_amount: f.amount == null ? null : +f.amount, p_mode: f.mode || 'Cash', p_payer: f.payer || '', p_ref: f.ref || '' }),
     barCallDone: id => rpc('bar_call_done', { p_call: id }),
     hkSave: f => rpc('hk_task_save', { p_id: f.id || null, p_shop: f.shopId, p_title: f.title, p_area: f.area || '', p_table: f.tableId || null, p_repeat: f.repeat || 'once', p_assigned: f.assigned || null, p_note: f.note || '' }),
     hkAction: (id, action) => rpc('hk_task_action', { p_id: id, p_action: action }),
@@ -119,23 +107,7 @@ function barTotals(sess, orders, payments, cfg) {
   const tok = () => Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2, '0')).join('');
   const shopCfg = shopId => (db().cfg[shopId] || {});
   function totals(s) { const B = db(); Object.assign(s, barTotals(s, B.orders, B.payments, shopCfg(s.shopId))); return s; }
-  function stockMove(o, sg) {
-    const D = DemoAPI._db(), B = db();
-    o.items.forEach(i => {
-      if (i.kind === 'bottle' && i.pid) {
-        if (sg > 0 && stockOf(o.shopId, i.pid) < i.qty) throw new Error(`Not enough stock of ${i.name} (${stockOf(o.shopId, i.pid)} left)`);
-        D.stock[o.shopId][i.pid] = (D.stock[o.shopId][i.pid] || 0) - sg * i.qty;
-      } else if (i.kind === 'peg' && i.pid) {
-        const need = i.qty * (i.ml || 30), sz = (prodById(i.pid) || {}).sizeMl || 750, key = o.shopId + '|' + i.pid; let open = B.openMl[key] || 0;
-        if (sg > 0) {
-          if (open < need) { const bt = Math.ceil((need - open) / sz); if (stockOf(o.shopId, i.pid) < bt) throw new Error(`Not enough stock of ${i.name} for ${need} ml (open bottle ${open} ml)`); D.stock[o.shopId][i.pid] -= bt; open += bt * sz; }
-          B.openMl[key] = open - need;
-        } else B.openMl[key] = open + need;
-      } else if (i.itemId) {
-        const it = B.items.find(x => x.id === i.itemId); if (it && it.stock != null) { it.stock = Math.max(0, it.stock - sg * i.qty); if (sg > 0 && it.stock === 0) it.available = false; }
-      }
-    });
-  }
+  function stockMove(o, sg) { DemoAPI._barStock(o, sg); }
   function newOrder(tb, items, source, name, note, by) {
     const B = db(); if (!items.length) throw new Error('Add something to the order');
     let s = B.sessions.find(x => x.tableId === tb.id && ['open', 'bill'].includes(x.status));
@@ -202,25 +174,25 @@ function barTotals(sess, orders, payments, cfg) {
       try { stockMove(o, 1); } catch (e) { const B = db(); B.orders = B.orders.filter(x => x.id !== o.id); totals(B.sessions.find(s => s.id === o.sessionId)); throw e; }
       o.status = 'accepted'; if (!t.waiterId && m.role === 'waiter') t.waiterId = m.id; save(); return o.no;
     },
-    async barOrderMove(id, status) {
+    async barOrderMove(id, status, code) {
       const m = staff(), B = db(), o = B.orders.find(x => x.id === id); if (!o) throw new Error('Order not found');
       if (['served', 'cancelled'].includes(o.status) && status !== 'cancelled') throw new Error('This order is already ' + o.status);
-      if (status === 'cancelled') { if (o.status === 'cancelled') return; if (o.status !== 'new' && m.role === 'waiter') throw new Error('Only the manager can cancel an order the bar has started'); if (o.status !== 'new') stockMove(o, -1); log('Bar order cancelled', 'Order #' + o.no); }
+      if (status === 'cancelled') { if (o.status === 'cancelled') return; if (o.status !== 'new') { await DemoAPI._needOwner(code, 'cancel', `Order #${o.no} (${o.status}) · ${(tbl(o.tableId) || {}).name || ''}`, o.shopId, sum(o.items, i => i.qty * i.price)); stockMove(o, -1); } log('Bar order cancelled', 'Order #' + o.no); }
       else if (o.status === 'new') stockMove(o, 1);
       o.status = status; o.by = m.id; o.upd = Date.now(); totals(B.sessions.find(s => s.id === o.sessionId)); save();
     },
     async barAssignWaiter(tableId, memberId) { staff(['owner', 'manager']); const t = tbl(tableId); t.waiterId = memberId || null; db().sessions.filter(s => s.tableId === tableId && ['open', 'bill'].includes(s.status)).forEach(s => s.waiterId = memberId || null); save(); },
-    async barSession(id, action, value) {
+    async barSession(id, action, value, code) {
       const m = staff(), B = db(), s = B.sessions.find(x => x.id === id); if (!s) throw new Error('Bill not found'); const t = tbl(s.tableId);
       if (action === 'bill') { if (s.status === 'open') { s.status = 'bill'; t.status = 'bill'; } }
       else if (action === 'reopen') { if (s.status === 'bill') { s.status = 'open'; t.status = 'occupied'; } }
-      else if (action === 'discount') { if (!['owner', 'manager'].includes(m.role)) throw new Error('Only the manager can give a discount'); s.discount = Math.max(0, +value || 0); log('Bar discount', '₹' + s.discount); }
+      else if (action === 'discount') { if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is closed'); if (+value > 0) await DemoAPI._needOwner(code, 'discount', 'Table ' + t.name, s.shopId, +value); s.discount = Math.max(0, +value || 0); log('Bar discount', '₹' + s.discount); }
       else if (action === 'split') s.splitN = Math.max(1, Math.min(30, Math.round(+value || 1)));
       else if (action === 'guests') s.guests = Math.max(0, Math.min(99, Math.round(+value || 0)));
       else if (action === 'close') {
         if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is already closed'); totals(s);
         if (B.orders.some(o => o.sessionId === s.id && ['new', 'accepted', 'ready'].includes(o.status))) throw new Error('Some orders are not served yet — serve or cancel them first');
-        if (s.paid + 0.5 < s.total && !['owner', 'manager'].includes(m.role)) throw new Error(`Only ₹${s.paid} of ₹${s.total} is paid`);
+        if (s.paid + 0.5 < s.total) await DemoAPI._needOwner(code, 'short_close', `Table ${t.name} · paid ₹${s.paid} of ₹${s.total}`, s.shopId, s.total - s.paid);
         s.status = s.total === 0 && s.paid === 0 ? 'void' : 'paid'; s.closedAt = Date.now(); s.closedBy = m.id; t.status = 'cleaning';
         B.hk.push({ id: uid('hk'), tenantId: SES.tenantId, shopId: s.shopId, title: 'Clean ' + t.name, area: t.area, tableId: t.id, repeat: 'once', status: 'pending', assigned: null, day: dk(Date.now()), note: '', at: Date.now() });
         B.calls.filter(c => c.tableId === t.id).forEach(c => c.done = true);
@@ -228,11 +200,11 @@ function barTotals(sess, orders, payments, cfg) {
       } else throw new Error('Unknown action');
       totals(s); save(); return clone(s);
     },
-    async barPayment(sessionId, paymentId, action, f = {}) {
+    async barPayment(sessionId, paymentId, action, f = {}, code) {
       const m = staff(), B = db(), p = paymentId && B.payments.find(x => x.id === paymentId), s = B.sessions.find(x => x.id === (p ? p.sessionId : sessionId)); if (!s) throw new Error('Bill not found');
-      if (action === 'add') { if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is closed'); if (!(+f.amount > 0)) throw new Error('Enter the amount'); B.payments.push({ id: uid('bp'), sessionId: s.id, amount: Math.round(+f.amount * 100) / 100, mode: f.mode || 'Cash', payer: (f.payer || '').slice(0, 40), ref: f.ref || '', status: 'confirmed', by: m.id, at: Date.now() }); }
+      if (action === 'add') { if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is closed'); if (!(+f.amount > 0)) throw new Error('Enter the amount'); B.payments.push({ id: uid('bp'), sessionId: s.id, amount: Math.round(+f.amount * 100) / 100, mode: f.mode || 'Cash', payer: (f.payer || '').slice(0, 40), ref: f.ref || '', status: 'confirmed', tip: Math.max(0, Math.round((+f.tip || 0) * 100) / 100), by: m.id, at: Date.now() }); }
       else if (action === 'confirm' || action === 'reject') { if (p && p.status === 'claimed') { p.status = action === 'confirm' ? 'confirmed' : 'rejected'; p.by = m.id; } }
-      else if (action === 'delete') { if (!['owner', 'manager'].includes(m.role)) throw new Error('Only the manager can remove a payment'); B.payments = B.payments.filter(x => x.id !== paymentId); }
+      else if (action === 'delete') { if (!['open', 'bill'].includes(s.status)) throw new Error('This bill is closed'); await DemoAPI._needOwner(code, 'payment_removed', `${p.mode} ₹${p.amount} · ${p.payer || ''}`, s.shopId, p.amount); B.payments = B.payments.filter(x => x.id !== paymentId); }
       totals(s); save();
     },
     async barCallDone(id) { staff(); const c = db().calls.find(x => x.id === id); if (c) c.done = true; save(); },
@@ -325,3 +297,142 @@ function barTotals(sess, orders, payments, cfg) {
 
 // demo: seed a small bar the first time
 if (typeof DemoAPI !== 'undefined') { const _i0 = DemoAPI.init; DemoAPI.init = async function () { const r = await _i0.apply(this, arguments); try { DemoAPI.barSeed(); } catch (e) { console.warn('bar seed', e); } return r; }; }
+
+/* =========================================================
+   Batch 1 (stop leakage): counters, issue slips, night count, owner code, shift hand-over, leakage log, tips, fuller bills
+   ========================================================= */
+// same totals rule as the server (_bar_totals in migration 023)
+function barTotals(sess, orders, payments, cfg) {
+  const its = [].concat(...orders.filter(o => o.sessionId === sess.id && o.status !== 'cancelled').map(o => o.items));
+  const liq = sum(its.filter(i => BAR_LIQ(i.kind)), i => i.qty * i.price), fd = sum(its.filter(i => !BAR_LIQ(i.kind)), i => i.qty * i.price), c = cfg || {};
+  const d = sess.discount || 0, ln = Math.max(liq - Math.min(d, liq), 0), fn = Math.max(fd - Math.max(d - liq, 0), 0), vat = +c.liquor_tax_pct || 0, gst = +c.food_tax_pct || 0;
+  const r2 = x => Math.round(x * 100) / 100;
+  const vatAmt = c.prices_incl_tax ? r2(ln - ln / (1 + vat / 100)) : r2(ln * vat / 100), gstAmt = c.prices_incl_tax ? r2(fn - fn / (1 + gst / 100)) : r2(fn * gst / 100);
+  const tax = r2(vatAmt + gstAmt), base = c.prices_incl_tax ? ln + fn : ln + fn + tax, sv = r2((ln + fn) * (+c.service_pct || 0) / 100), svt = r2(sv * (+c.service_gst_pct || 0) / 100);
+  const P = payments.filter(p => p.sessionId === sess.id && p.status === 'confirmed');
+  return { liquor: liq, food: fd, discount: Math.min(d, liq + fd), service: sv, svcTax: svt, tax, vatAmt, gstAmt, total: Math.round(base + sv + svt), paid: sum(P, p => p.amount), tip: sum(P, p => p.tip || 0) };
+}
+// owner code: HMAC-SHA256(secret, minute) → 6 digits (same as the server's _owner_code)
+async function ownerCodeFor(secret, step) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(String(step))));
+  return String(((h[0] * 16777216) + (h[1] << 16) + (h[2] << 8) + h[3]) % 1000000).padStart(6, '0');
+}
+(function () {
+  if (typeof CloudAPI === 'undefined') return;
+  const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; }, rpc = async (fn, a) => ok(await CloudAPI._client().rpc(fn, a)), ms = v => v ? Date.parse(v) : null;
+  const load0 = CloudAPI.barLoad;
+  Object.assign(CloudAPI, {
+    async barLoad(shopId) {
+      const B = await load0.call(this, shopId), cl = CloudAPI._client(), tid = SES.tenantId;
+      const [counters, cstock, slips, counts, shifts, log, weights] = await Promise.all([
+        cl.from('bar_counters').select('*').eq('shop_id', shopId).order('created_at').then(ok),
+        cl.from('bar_counter_stock').select('*, bar_counters!inner(shop_id)').eq('bar_counters.shop_id', shopId).then(ok),
+        cl.from('bar_slips').select('*').eq('shop_id', shopId).order('ts', { ascending: false }).limit(60).then(ok),
+        cl.from('bar_counts').select('*').eq('shop_id', shopId).order('ts', { ascending: false }).limit(40).then(ok),
+        cl.from('bar_shifts').select('*').eq('shop_id', shopId).order('ts', { ascending: false }).limit(40).then(ok),
+        cl.from('bar_log').select('*').eq('shop_id', shopId).order('ts', { ascending: false }).limit(500).then(ok),
+        cl.from('bar_weights').select('*').eq('tenant_id', tid).then(ok)]);
+      B.counters = counters.map(r => ({ id: r.id, name: r.name, active: r.active }));
+      B.cstock = cstock.map(r => ({ counterId: r.counter_id, pid: r.product_id, sealed: r.sealed, openMl: r.open_ml }));
+      B.slips = slips.map(r => ({ id: r.id, counterId: r.counter_id, kind: r.kind, lines: (r.lines || []).map(l => ({ pid: l.product_id, qty: +l.qty })), note: r.note, by: r.member_id, ts: ms(r.ts) }));
+      B.counts = counts.map(r => ({ id: r.id, counterId: r.counter_id, lines: r.lines || [], poured: r.poured_ml, short: r.short_ml, allow: r.allow_ml, accuracy: +r.accuracy, by: r.member_id, ts: ms(r.ts) }));
+      B.shifts = shifts.map(r => ({ id: r.id, from: r.from_member, to: r.to_member, since: ms(r.since), expected: +r.expected, counted: +r.counted, diff: +r.diff, note: r.note, ts: ms(r.ts) }));
+      B.log = log.map(r => ({ id: r.id, kind: r.kind, amount: +r.amount, detail: r.detail, by: r.member_id, byCode: r.by_code, ts: ms(r.ts) }));
+      B.weights = {}; weights.forEach(r => B.weights[r.product_id] = { empty: r.empty_g, full: r.full_g });
+      B.openMl = {}; B.cstock.forEach(c => B.openMl[c.pid] = (B.openMl[c.pid] || 0) + c.openMl);
+      return B;
+    },
+    barOrderMove: (id, status, code) => rpc('bar_order_move', { p_order: id, p_status: status, p_code: code || null }),
+    barSession: (id, action, value, code) => rpc('bar_session_action', { p_session: id, p_action: action, p_value: value == null ? null : +value, p_code: code || null }),
+    barPayment: (sessionId, paymentId, action, f = {}, code) => rpc('bar_payment', { p_session: sessionId || null, p_payment: paymentId || null, p_action: action, p_amount: f.amount == null ? null : +f.amount, p_mode: f.mode || 'Cash', p_payer: f.payer || '', p_ref: f.ref || '', p_tip: +f.tip || 0, p_code: code || null }),
+    barCounterSave: f => rpc('bar_counter_save', { p_id: f.id || null, p_shop: f.shopId, p_name: f.name, p_active: f.active !== false }),
+    barTableCounter: (tableId, counterId) => rpc('bar_table_counter', { p_table: tableId, p_counter: counterId || null }),
+    barSlip: (shopId, counterId, kind, lines, note) => rpc('bar_slip', { p_shop: shopId, p_counter: counterId, p_kind: kind, p_lines: lines.map(l => ({ product_id: l.pid, qty: l.qty })), p_note: note || '' }),
+    barNightCount: (counterId, lines, code) => rpc('bar_night_count', { p_counter: counterId, p_lines: lines.map(l => ({ product_id: l.pid, sealed: l.sealed, open_ml: l.openMl })), p_code: code || null }),
+    barWeightSave: (pid, empty, full) => rpc('bar_weight_save', { p_product: pid, p_empty: +empty, p_full: +full }),
+    async barShiftExpected(shopId) { const r = await rpc('bar_shift_expected', { p_shop: shopId }); return { since: ms(r.since), cash: +r.cash, tips: +r.tips, float: +r.float, expected: +r.expected }; },
+    barShiftHandover: (shopId, counted, to, note) => rpc('bar_shift_handover', { p_shop: shopId, p_counted: +counted, p_to: to || null, p_note: note || '' }),
+    barLogEvent: (shopId, kind, detail, amount) => rpc('bar_log_event', { p_shop: shopId, p_kind: kind, p_detail: detail || '', p_amount: +amount || 0 }),
+    ownerSecret: () => rpc('owner_code_secret', {})
+  });
+})();
+(function () {
+  if (typeof DemoAPI === 'undefined') return;
+  const D = () => DemoAPI._db(), B = () => { const b = D()._bar; ['counters', 'cstock', 'slips', 'counts', 'shifts', 'log'].forEach(k => b[k] = b[k] || []); b.weights = b.weights || {}; return b; };
+  const save = () => { const b = D()._bar; if (b) b.rev = Date.now(); DemoAPI._save(); };
+  const me = () => (D().users || []).find(u => u.id === SES.userId) || { id: 'u0', role: 'owner', name: 'Owner' };
+  const secret = () => { const b = B(); if (!b.secret) b.secret = Array.from(crypto.getRandomValues(new Uint8Array(20))).map(x => x.toString(16).padStart(2, '0')).join(''); return b.secret; };
+  async function needOwner(code, action, detail, shopId, amount) {
+    const m = me(), b = B();
+    if (m.role !== 'owner') {
+      if (!code) throw new Error('Owner code needed for this');
+      const st = Math.floor(Date.now() / 60000), ok = (await Promise.all([st, st - 1, st + 1].map(s => ownerCodeFor(secret(), s)))).includes(String(code));
+      if (!ok) throw new Error('Wrong or old owner code — ask the owner for the code on his phone');
+    }
+    b.log.push({ id: uid('bl'), shopId, kind: action, amount: amount || 0, detail: detail || '', by: m.id, byCode: m.role !== 'owner', ts: Date.now() });
+  }
+  const counter0 = shopId => { const b = B(); let c = b.counters.find(x => x.shopId === shopId && x.active !== false); if (!c) { c = { id: uid('bc'), shopId, name: 'Main bar', active: true, at: Date.now() }; b.counters.push(c); } return c; };
+  const cs = (cid, pid) => { const b = B(); let r = b.cstock.find(x => x.counterId === cid && x.pid === pid); if (!r) { r = { counterId: cid, pid, sealed: 0, openMl: 0 }; b.cstock.push(r); } return r; };
+  function slip(shopId, counterId, kind, lines, note, by) {
+    const b = B(), c = b.counters.find(x => x.id === counterId); if (!c) throw new Error('Counter not found'); const sg = kind === 'return' ? -1 : 1;
+    for (const l of lines) { if (sg > 0 && stockOf(shopId, l.pid) < l.qty) throw new Error(`Main store has only ${stockOf(shopId, l.pid)} of ${pname(prodById(l.pid))}`); if (sg < 0 && cs(counterId, l.pid).sealed < l.qty) throw new Error(`${c.name} has only ${cs(counterId, l.pid).sealed} sealed ${pname(prodById(l.pid))}`); }
+    lines.forEach(l => { D().stock[shopId][l.pid] = (D().stock[shopId][l.pid] || 0) - sg * l.qty; cs(counterId, l.pid).sealed += sg * l.qty; D().moves.push({ id: uid('m'), shopId, ts: Date.now(), pid: l.pid, qty: -sg * l.qty, type: 'adjust', ref: kind === 'return' ? 'Bar return slip' : kind === 'auto' ? 'Bar issue (auto)' : 'Bar issue slip', party: c.name, by }); });
+    b.slips.push({ id: uid('sl'), shopId, counterId, kind, lines: lines.map(l => ({ pid: l.pid, qty: l.qty })), note: note || '', by, ts: Date.now() });
+  }
+  // replace the batch-0 demo stock rule: liquor comes out of the table's counter
+  DemoAPI._barStock = function (o, sg) {
+    const b = B(), t = b.tables.find(x => x.id === o.tableId), cnt = (t && t.counterId && b.counters.find(x => x.id === t.counterId)) || counter0(o.shopId), cfg = (b.cfg || {})[o.shopId] || {}, nostore = cfg.no_store !== false;
+    o.items.forEach(i => {
+      if (BAR_LIQ(i.kind) && i.pid) {
+        const r = cs(cnt.id, i.pid), sz = (prodById(i.pid) || {}).sizeMl || 750, need = i.kind === 'peg' ? i.qty * (i.ml || 30) : 0;
+        if (sg > 0) {
+          const bt = i.kind === 'bottle' ? i.qty : r.openMl < need ? Math.ceil((need - r.openMl) / sz) : 0;
+          if (r.sealed < bt) { if (!nostore) throw new Error(`Counter has no sealed ${i.name} left — issue bottles from the main store first`); slip(o.shopId, cnt.id, 'auto', [{ pid: i.pid, qty: bt - r.sealed }], 'For order #' + o.no, null); }
+          r.sealed -= bt; if (i.kind === 'peg') r.openMl += bt * sz - need;
+        } else { if (i.kind === 'bottle') r.sealed += i.qty; else r.openMl += need; }
+      } else if (i.itemId) { const it = b.items.find(x => x.id === i.itemId); if (it && it.stock != null) { it.stock = Math.max(0, it.stock - sg * i.qty); if (sg > 0 && it.stock === 0) it.available = false; } }
+    });
+  };
+  DemoAPI._needOwner = needOwner;
+  const load0 = DemoAPI.barLoad;
+  Object.assign(DemoAPI, {
+    async barLoad(shopId) {
+      const r = await load0.call(this, shopId), b = B(), cids = new Set(b.counters.filter(c => c.shopId === shopId).map(c => c.id)), cl = x => JSON.parse(JSON.stringify(x));
+      r.counters = cl(b.counters.filter(c => c.shopId === shopId)); r.cstock = cl(b.cstock.filter(c => cids.has(c.counterId)));
+      r.slips = cl(b.slips.filter(s => s.shopId === shopId).sort((a, c) => c.ts - a.ts).slice(0, 60)); r.counts = cl(b.counts.filter(s => s.shopId === shopId).sort((a, c) => c.ts - a.ts).slice(0, 40));
+      r.shifts = cl(b.shifts.filter(s => s.shopId === shopId).sort((a, c) => c.ts - a.ts).slice(0, 40)); r.log = cl(b.log.filter(s => s.shopId === shopId).sort((a, c) => c.ts - a.ts).slice(0, 500)); r.weights = cl(b.weights);
+      r.openMl = {}; r.cstock.forEach(c => r.openMl[c.pid] = (r.openMl[c.pid] || 0) + c.openMl);
+      return r;
+    },
+    async barCounterSave(f) { const b = B(); if (!(f.name || '').trim()) throw new Error('Enter the counter name'); if (b.counters.some(c => c.shopId === f.shopId && c.name.toLowerCase() === f.name.trim().toLowerCase() && c.id !== f.id)) throw new Error('A counter with this name already exists'); let c = f.id && b.counters.find(x => x.id === f.id); if (!c) { c = { id: uid('bc'), shopId: f.shopId, at: Date.now() }; b.counters.push(c); } Object.assign(c, { name: f.name.trim(), active: f.active !== false }); save(); return c.id; },
+    async barTableCounter(tableId, counterId) { const t = B().tables.find(x => x.id === tableId); if (t) t.counterId = counterId || null; save(); },
+    async barSlip(shopId, counterId, kind, lines, note) { if (!['owner', 'manager'].includes(me().role)) throw new Error('Not allowed for your role'); slip(shopId, counterId, kind, lines, note, me().id); save(); },
+    async barNightCount(counterId, lines, code) {
+      const b = B(), c = b.counters.find(x => x.id === counterId), cfg = (b.cfg || {})[c.shopId] || {};
+      const since = Math.max(0, ...b.counts.filter(x => x.counterId === counterId).map(x => x.ts)) || Date.now() - DAY;
+      const poured = sum(b.orders.filter(o => ['accepted', 'ready', 'served'].includes(o.status) && (o.upd || o.at) >= since && (((b.tables.find(t => t.id === o.tableId) || {}).counterId) || counter0(c.shopId).id) === counterId), o => sum(o.items.filter(i => i.kind === 'peg'), i => i.qty * (i.ml || 30)));
+      let short = 0; const out = lines.map(l => { const r = cs(counterId, l.pid), sz = (prodById(l.pid) || {}).sizeMl || 750, sys = r.sealed * sz + r.openMl, cnt = (+l.sealed || 0) * sz + (+l.openMl || 0); if (cnt < sys) short += sys - cnt; return { product_id: l.pid, sys_sealed: r.sealed, sys_ml: r.openMl, sealed: +l.sealed || 0, open_ml: +l.openMl || 0, diff_ml: cnt - sys }; });
+      const allow = Math.round(poured * (cfg.spill_pct ?? 2) / 100), excess = Math.max(short - allow, 0), acc = poured > 0 ? Math.max(0, Math.round((100 - excess * 100 / poured) * 100) / 100) : excess > 0 ? 0 : 100;
+      if (excess > 0) await needOwner(code, 'count_short', `${c.name} · ${excess} ml short beyond spillage`, c.shopId, excess);
+      lines.forEach(l => { const r = cs(counterId, l.pid); r.sealed = Math.max(0, +l.sealed || 0); r.openMl = Math.max(0, +l.openMl || 0); });
+      b.counts.push({ id: uid('ct'), shopId: c.shopId, counterId, lines: out, poured, short, allow, accuracy: acc, by: me().id, ts: Date.now() }); save();
+      return { poured, short, allow, accuracy: acc };
+    },
+    async barWeightSave(pid, empty, full) { if (!(+full > +empty && +empty > 0)) throw new Error('Full weight must be more than the empty weight'); B().weights[pid] = { empty: +empty, full: +full }; save(); },
+    async barShiftExpected(shopId) {
+      const b = B(), last = Math.max(0, ...b.shifts.filter(s => s.shopId === shopId).map(s => s.ts)), since = last || sod(Date.now());
+      const sids = new Set(b.sessions.filter(s => s.shopId === shopId).map(s => s.id)), P = b.payments.filter(p => sids.has(p.sessionId) && p.mode === 'Cash' && p.status === 'confirmed' && p.at >= since);
+      const cash = sum(P, p => p.amount), tips = sum(P, p => p.tip || 0), flt = +(((b.cfg || {})[shopId] || {}).cash_float) || 0;
+      return { since, cash, tips, float: flt, expected: cash + tips + flt };
+    },
+    async barShiftHandover(shopId, counted, to, note) {
+      const e = await this.barShiftExpected(shopId), b = B(), d = Math.round(((+counted || 0) - e.expected) * 100) / 100;
+      b.shifts.push({ id: uid('sh'), shopId, from: me().id, to: to || null, since: e.since, expected: e.expected, counted: +counted || 0, diff: d, note: note || '', ts: Date.now() });
+      if (d < -0.5) b.log.push({ id: uid('bl'), shopId, kind: 'shift_short', amount: -d, detail: 'Hand-over by ' + me().name, by: me().id, byCode: false, ts: Date.now() });
+      save(); return { ...e, counted, diff: d };
+    },
+    async barLogEvent(shopId, kind, detail, amount) { B().log.push({ id: uid('bl'), shopId, kind, amount: +amount || 0, detail: detail || '', by: me().id, byCode: false, ts: Date.now() }); save(); },
+    async ownerSecret() { if (me().role !== 'owner') throw new Error('Only the owner sees the owner code'); const s = secret(); save(); return s; }
+  });
+})();
