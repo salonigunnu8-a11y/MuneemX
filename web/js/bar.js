@@ -197,13 +197,13 @@ function tableModal(tid) {
 }
 function takeOrderModal(tid) {
   const cart = {}; let q = '', kind = 'all', note = '';
-  const items = () => BAR.items.filter(i => i.available && (kind === 'all' || i.kind === kind) && (!q || i.name.toLowerCase().includes(q.toLowerCase())));
+  const items = () => BAR.items.filter(i => i.available && (kind === 'all' || barType(i) === kind) && (!q || (i.name + ' ' + (i.category || '')).toLowerCase().includes(q.toLowerCase()))).sort((a, b) => barTypeOrder(barType(a)) - barTypeOrder(barType(b)) || barBrandKey(a).localeCompare(barBrandKey(b)) || barSizeSort(a) - barSizeSort(b));
   const draw = () => {
     const L = items(), n = sum(Object.values(cart), x => x), tot = sum(Object.entries(cart), ([id, x]) => { const it = BAR.items.find(i => i.id === id), o = barOfferNow(BAR.offers, BAR.shopId, it.kind); return x * (o ? it.price * (100 - o.pct) / 100 : it.price); });
     modal(`<h2>${t('Take order')} · ${esc(bT(tid).name)}</h2>
-     <div class="row wrap" style="gap:6px"><input id="toq" placeholder="${t('Search menu')}" value="${esc(q)}" style="max-width:220px"><div class="seg" style="flex-wrap:wrap">${[['all', 'All'], ...Object.entries(KIND_TXT)].map(([k, l]) => `<button data-tk="${k}" class="${kind === k ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
-     <div style="max-height:46vh;overflow:auto;margin-top:8px">${L.map(i => { const o = barOfferNow(BAR.offers, BAR.shopId, i.kind), pr = o ? i.price * (100 - o.pct) / 100 : i.price; return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="vdot ${i.veg ? 'v' : 'nv'}"></span><span class="small b">${esc(i.name)}</span><span class="sp"></span><span class="small">${o ? `<s class="mute">${inr(i.price)}</s> ` : ''}${inr(pr)}</span>
-       <button class="btn sm" data-tq="${i.id}|-1">−</button><b style="min-width:20px;text-align:center">${cart[i.id] || 0}</b><button class="btn sm" data-tq="${i.id}|1">+</button></div>`; }).join('') || `<p class="small mute">${t('Nothing matches.')}</p>`}</div>
+     <div class="row wrap" style="gap:6px"><input id="toq" placeholder="${t('Search menu')}" value="${esc(q)}" style="max-width:220px"><div class="seg" style="flex-wrap:wrap">${[['all', 'All'], ...[...new Set(BAR.items.filter(i => i.available).map(barType))].sort((a, b) => barTypeOrder(a) - barTypeOrder(b)).map(k => [k, BAR_TYPE_TXT[k]])].map(([k, l]) => `<button data-tk="${k}" class="${kind === k ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
+     <div style="max-height:46vh;overflow:auto;margin-top:8px">${L.map((i, k) => { const hd = !k || barType(L[k - 1]) !== barType(i) ? `<div class="small b mute" style="margin:10px 0 2px">${t(BAR_TYPE_TXT[barType(i)])}</div>` : ''; return hd + (() => { const o = barOfferNow(BAR.offers, BAR.shopId, i.kind), pr = o ? i.price * (100 - o.pct) / 100 : i.price; return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="vdot ${i.veg ? 'v' : 'nv'}"></span><span class="small b">${esc(i.name)}</span><span class="sp"></span><span class="small">${o ? `<s class="mute">${inr(i.price)}</s> ` : ''}${inr(pr)}</span>
+       <button class="btn sm" data-tq="${i.id}|-1">−</button><b style="min-width:20px;text-align:center">${cart[i.id] || 0}</b><button class="btn sm" data-tq="${i.id}|1">+</button></div>`; })(); }).join('') || `<p class="small mute">${t('Nothing matches.')}</p>`}</div>
      <input id="ton" placeholder="${t('Note for the bar / kitchen (optional)')}" value="${esc(note)}" style="margin-top:8px">
      <div class="row" style="justify-content:flex-end;gap:6px;margin-top:12px"><button class="btn" id="tox">${t('Back')}</button><button class="btn p" id="took" ${n ? '' : 'disabled'}>${t('Send order')} · ${n} · ${inr(tot)}</button></div>`);
     $('#toq').oninput = e => { q = e.target.value; const p = e.target.selectionStart; draw(); const i = $('#toq'); i.focus(); i.setSelectionRange(p, p); };
@@ -274,31 +274,55 @@ function hookItems() {
   $$('[data-irc]').forEach(b => b.onclick = () => foodRecipeForm(BAR.items.find(x => x.id === b.dataset.irc)));
 }
 function menuLiquor() {
-  const L = BAR.items.filter(i => i.kind === 'peg' || i.kind === 'bottle'), pids = [...new Set(L.map(i => i.pid))];
-  $('#bmv').innerHTML = `<div class="card"><div class="row wrap" style="gap:8px;margin-bottom:10px"><div><h3 style="margin:0">${ic('glass', 16)} ${t('Pegs & bottles')}</h3><div class="small mute">${t('Pegs come out of your liquor stock in ml: when the open bottle runs out, a new bottle is opened automatically.')}</div></div><span class="sp"></span><button class="btn sm" id="liqmrp">${t('Rates from MRP')}</button><button class="btn sm" id="liqbulk">${t('Bulk rate change')}</button><button class="btn p sm" id="liqadd">${ic('plus', 13)} ${t('Add a brand to the menu')}</button></div>${mrpAlertHTML()}
-   ${pids.map(pid => { const p = prodById(pid); if (!p) return ''; return `<div class="card" style="margin:8px 0;padding:12px"><div class="row wrap" style="gap:8px"><b>${esc(pname(p))}</b><span class="small mute">${ppack(p)}</span><span class="sp"></span><span class="small">${t('Stock')}: <b>${stockOf(BAR.shopId, pid)}</b> ${t('bottles')} · ${t('at counters')}: <b>${sum((BAR.cstock || []).filter(c => c.pid === pid), c => c.sealed)}</b> + <b>${BAR.openMl[pid] || 0} ml</b> ${t('open')}</span></div>
-     <div class="tbl" style="margin-top:6px"><table>${L.filter(i => i.pid === pid).sort((a, b) => (a.ml || 9999) - (b.ml || 9999)).map(itemRow).join('')}</table></div></div>`; }).join('') || `<div class="empty">${t('No liquor on the menu yet. Add a brand and set prices for 30 ml, 60 ml, 90 ml and the full bottle.')}</div>`}</div>`;
-  $('#liqadd').onclick = liquorForm; $('#liqmrp').onclick = mrpRates; $('#liqbulk').onclick = bulkRates; if ($('#mrpok')) $('#mrpok').onclick = mrpAck; hookItems();
+  const L = BAR.items.filter(i => i.kind === 'peg' || i.kind === 'bottle'), G = barGroupMenu(L), ty = SUB.lty && G.some(g => g.type === SUB.lty) ? SUB.lty : 'all';
+  const stockLine = pids => pids.map(pid => { const p = prodById(pid); if (!p) return ''; return `<span class="small" style="margin-left:10px">${esc(ppack(p))}: ${t('store')} <b>${stockOf(BAR.shopId, pid)}</b> · ${t('counter')} <b>${sum((BAR.cstock || []).filter(c => c.pid === pid), c => c.sealed)}</b>${BAR.openMl[pid] ? ` + <b>${BAR.openMl[pid]} ml</b> ${t('open')}` : ''}</span>`; }).join('');
+  $('#bmv').innerHTML = `<div class="card"><div class="row wrap" style="gap:8px;margin-bottom:10px"><div><h3 style="margin:0">${ic('glass', 16)} ${t('Pegs & bottles')}</h3><div class="small mute">${t('Spirits sell by the peg (30 / 60 / 90 ml) or the bottle; beer by the pint, full bottle or can. Sections show on the guest QR menu the same way.')}</div></div><span class="sp"></span><button class="btn sm" id="liqmrp">${t('Rates from MRP')}</button><button class="btn sm" id="liqbulk">${t('Bulk rate change')}</button><button class="btn p sm" id="liqadd">${ic('plus', 13)} ${t('Add a brand to the menu')}</button></div>${mrpAlertHTML()}
+   ${G.length > 1 ? `<div class="gchips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm ${ty === 'all' ? 'p' : ''}" data-lty="all">${t('All')} · ${L.length}</button>${G.map(g => `<button class="btn sm ${ty === g.type ? 'p' : ''}" data-lty="${g.type}">${t(BAR_TYPE_TXT[g.type])} · ${g.brands.length}</button>`).join('')}</div>` : ''}
+   ${G.filter(g => ty === 'all' || g.type === ty).map(g => `<h3 style="margin:16px 0 6px">${t(BAR_TYPE_TXT[g.type])}</h3>${g.brands.map(b => `<div class="card" style="margin:8px 0;padding:12px"><div class="row wrap" style="gap:4px"><b>${esc(b.key)}</b><span class="sp"></span><button class="btn sm" data-lsz="${b.items[0].id}">${t('Sizes & prices')}</button></div><div class="row wrap mute">${stockLine([...new Set(b.items.map(i => i.pid))])}</div>
+     <div class="tbl" style="margin-top:6px"><table>${b.items.map(itemRow).join('')}</table></div></div>`).join('')}`).join('') || `<div class="empty">${t('No liquor on the menu yet. Add a brand: spirits get 30 / 60 / 90 ml pegs and bottles, beer gets pint, full and can.')}</div>`}</div>`;
+  $('#liqadd').onclick = () => liquorForm(); $('#liqmrp').onclick = mrpRates; $('#liqbulk').onclick = bulkRates; if ($('#mrpok')) $('#mrpok').onclick = mrpAck;
+  $$('[data-lty]').forEach(b => b.onclick = () => { SUB.lty = b.dataset.lty; menuLiquor(); });
+  $$('[data-lsz]').forEach(b => b.onclick = () => liquorForm(prodById((BAR.items.find(i => i.id === b.dataset.lsz) || {}).pid)));
+  hookItems();
 }
-function liquorForm() {
-  let q = '', pick = null;
+// add or edit a brand: spirits → pegs from one bottle + whole bottles of each size; beer → pint / full / can, each from its own pack
+function liquorForm(pre) {
+  let q = '', pick = pre || null;
+  const sibs = p => { const L = visibleProducts().filter(x => isLiquor(x) && x.brand === p.brand && x.name === p.name && x.category === p.category); return (L.some(x => x.id === p.id) ? L : [p, ...L]).sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0)); };
+  const have = (pid, kind, ml) => BAR.items.find(i => i.pid === pid && i.kind === kind && (kind === 'bottle' || +i.ml === +ml));
+  const r10 = x => Math.max(10, Math.round(x / 10) * 10);
   const draw = () => {
-    const found = q ? visibleProducts().filter(p => isLiquor(p) && (pname(p) + ' ' + p.pack + ' ' + p.category).toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
-    modal(`<h2>${t('Add a brand to the menu')}</h2>
-     ${pick ? `<div class="flash info"><b>${esc(pname(pick))}</b> · ${ppack(pick)} · MRP ${inr(pick.mrp)} <a id="lfch" style="cursor:pointer;margin-left:8px">${t('change')}</a></div>
-      <p class="small mute">${t('Set the price for each size you sell. Leave blank to skip a size.')}</p>
-      <div class="grid g4">${[30, 60, 90].map(ml => `<div><label class="f">${ml} ml ${t('peg')} ₹</label><input type="number" data-lp="${ml}" value="${ml === 30 ? Math.round(pick.mrp / ((pick.sizeMl || 750) / 30) * 1.8 / 10) * 10 : ml === 60 ? Math.round(pick.mrp / ((pick.sizeMl || 750) / 30) * 3.4 / 10) * 10 : ''}"></div>`).join('')}<div><label class="f">${t('Full bottle')} ₹</label><input type="number" data-lp="bottle" value=""></div></div>`
-      : `<input id="lfq" placeholder="${t('Search your liquor stock')}" value="${esc(q)}" autocomplete="off">${found.map(p => `<div class="row" style="padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer" data-lfp="${p.id}"><b class="small">${esc(pname(p))}</b><span class="small mute">&nbsp;${ppack(p)}</span><span class="sp"></span><span class="small mute">${t('stock')} ${stockOf(BAR.shopId, p.id)}</span></div>`).join('')}`}
-     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="lfx">${t('Cancel')}</button>${pick ? `<button class="btn p" id="lfok">${t('Add to menu')}</button>` : ''}</div>`);
+    const found = q ? visibleProducts().filter(p => isLiquor(p) && (pname(p) + ' ' + p.pack + ' ' + p.category).toLowerCase().includes(q.toLowerCase())).slice(0, 10) : [];
+    let body = '';
+    if (pick) {
+      const beer = barType({ kind: 'bottle', category: pick.category, name: pname(pick) }) === 'beer', S = sibs(pick);
+      const pour = S.find(x => x.id === (SUB.lpour || pick.id)) || pick, perPeg = pour.mrp / ((pour.sizeMl || 750) / 30);
+      const row = (p, label, kind, ml, def) => { const ex = have(p.id, kind, ml); return `<div class="row wrap" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:150px"><b class="small">${esc(label)}</b><div class="small mute">MRP ${inr(p.mrp)} · ${t('stock')} ${stockOf(BAR.shopId, p.id)}${ex ? ' · ' + t('on menu') : ''}</div></div><input type="number" min="0" style="width:110px" placeholder="₹" data-lp="${p.id}|${kind}|${ml || ''}" data-lab="${esc(label)}" value="${ex ? ex.price : def || ''}"></div>`; };
+      body = `<div class="flash info"><b>${esc(pname(pick))}</b> · <span class="badge">${t(BAR_TYPE_TXT[beer ? 'beer' : barType({ kind: 'peg', category: pick.category, name: pname(pick) })])}</span> ${pre ? '' : `<a id="lfch" style="cursor:pointer;margin-left:8px">${t('change')}</a>`}</div>
+       ${beer ? `<p class="small mute">${t('Beer is sold by the whole pint, full bottle or can. Each size comes out of its own stock. Leave blank to skip a size.')}</p>
+         ${S.map(p => row(p, beerSize(p.sizeMl || 650, p.pack), 'bottle', '', p.id === pick.id && !have(p.id, 'bottle') ? r10(p.mrp * 1.5) : '')).join('')}<p class="small mute" style="margin-top:6px">${t('Missing a size (for example Pint 330 ml)? Add that pack of this beer to your stock first — it then shows here.')}</p>`
+       : `<h4 style="margin:8px 0 2px">${t('Pegs')}</h4>${S.length > 1 ? `<div class="row small" style="gap:6px">${t('Pour from')} <select id="lfpour" style="width:auto">${S.map(p => `<option value="${p.id}" ${p.id === pour.id ? 'selected' : ''}>${esc(spiritSize(p.sizeMl || 750))}</option>`).join('')}</select></div>` : ''}
+         ${[30, 60, 90].map(ml => row(pour, ml + ' ml ' + t('peg'), 'peg', ml, have(pour.id, 'peg', ml) ? '' : ml === 30 ? r10(perPeg * 1.8) : ml === 60 ? r10(perPeg * 3.4) : '')).join('')}
+         <h4 style="margin:12px 0 2px">${t('Whole bottles')}</h4>${S.map(p => row(p, spiritSize(p.sizeMl || 750), 'bottle', '', '')).join('')}`}
+       <p class="small mute" style="margin-top:6px">${t('Suggested prices are filled in — change them to your own rates.')}</p>`;
+    } else body = `<input id="lfq" placeholder="${t('Search your liquor stock — beer, whisky, rum…')}" value="${esc(q)}" autocomplete="off">${found.map(p => `<div class="row" style="padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer" data-lfp="${p.id}"><b class="small">${esc(pname(p))}</b><span class="small mute">&nbsp;${esc(p.category)} · ${ppack(p)}</span><span class="sp"></span><span class="small mute">${t('stock')} ${stockOf(BAR.shopId, p.id)}</span></div>`).join('')}`;
+    modal(`<h2>${pre ? t('Sizes & prices') : t('Add a brand to the menu')}</h2>${body}
+     <div class="row" style="justify-content:flex-end;margin-top:14px;gap:6px"><button class="btn" id="lfx">${t('Cancel')}</button>${pick ? `<button class="btn p" id="lfok">${pre ? t('Save') : t('Add to menu')}</button>` : ''}</div>`);
     $('#lfx').onclick = closeModal;
     if ($('#lfq')) { const i = $('#lfq'); i.focus(); i.setSelectionRange(q.length, q.length); i.oninput = e => { q = e.target.value; draw(); }; }
-    $$('[data-lfp]').forEach(d => d.onclick = () => { pick = prodById(d.dataset.lfp); draw(); });
+    $$('[data-lfp]').forEach(d => d.onclick = () => { pick = prodById(d.dataset.lfp); SUB.lpour = null; draw(); });
     if ($('#lfch')) $('#lfch').onclick = () => { pick = null; draw(); };
+    if ($('#lfpour')) $('#lfpour').onchange = e => { SUB.lpour = e.target.value; draw(); };
     if ($('#lfok')) $('#lfok').onclick = async () => {
-      const sizes = $$('[data-lp]').filter(i => +i.value > 0).map(i => ({ ml: i.dataset.lp, price: +i.value }));
-      if (!sizes.length) return toast(t('Enter at least one price'), 'bad');
-      const ok = await run(async () => { for (const z of sizes) await API.barItemSave({ kind: z.ml === 'bottle' ? 'bottle' : 'peg', name: pname(pick) + (z.ml === 'bottle' ? ' · ' + t('full bottle') : ' · ' + z.ml + ' ml'), category: pick.category, pid: pick.id, ml: z.ml === 'bottle' ? '' : +z.ml, price: z.price }); return true; }, $('#lfok'));
-      if (ok) { closeModal(); toast(t('Added to the menu'), 'ok'); await barLoad(true); VIEWS.barmenu(); }
+      const rows = $$('[data-lp]').filter(i => +i.value > 0).map(i => { const [pid, kind, ml] = i.dataset.lp.split('|'); return { pid, kind, ml: ml ? +ml : null, price: +i.value, label: i.dataset.lab }; });
+      if (!rows.length) return toast(t('Enter at least one price'), 'bad');
+      const ok = await run(async () => {
+        const upd = rows.filter(r => have(r.pid, r.kind, r.ml)).map(r => ({ id: have(r.pid, r.kind, r.ml).id, price: r.price }));
+        if (upd.length) await API.barItemPrices(upd);
+        for (const r of rows.filter(r => !have(r.pid, r.kind, r.ml))) { const p = prodById(r.pid); await API.barItemSave({ kind: r.kind, name: pname(p) + ' · ' + r.label, category: p.category, pid: p.id, ml: r.kind === 'peg' ? r.ml : '', price: r.price }); }
+        return true;
+      }, $('#lfok'));
+      if (ok) { closeModal(); toast(pre ? t('Saved') : t('Added to the menu'), 'ok'); await barLoad(true); VIEWS.barmenu(); }
     };
   };
   draw();

@@ -677,3 +677,43 @@ function barLiquorOk(cfg) {
   if ((cfg.dry_days || []).includes(dk(Date.now()))) throw new Error('Today is a dry day — liquor cannot be sold');
   if (cfg.hours_lock && cfg.open_time && cfg.close_time) { const hm = new Date().toTimeString().slice(0, 5), o = cfg.open_time, c = cfg.close_time; if (!(o <= c ? hm >= o && hm < c : hm >= o || hm < c)) throw new Error(`The bar is closed now (open ${o} to ${c}) — liquor cannot be sold`); }
 }
+
+/* =========================================================
+   Menu sections by liquor type (Beer / Whisky / Scotch / Rum …) and brand cards with sizes
+   — shared by the Bar Menu, Take order and the guest QR menu
+   ========================================================= */
+const BAR_TYPES = [['beer', '🍺 Beer', /beer|lager|ale\b|stout/i], ['whisky', '🥃 Whisky', /^whisk/i], ['scotch', '🥃 Scotch', /scotch|single malt/i], ['rum', '🏴‍☠️ Rum', /^rum/i], ['vodka', '🍸 Vodka', /vodka/i],
+  ['gin', '🍸 Gin', /^gin/i], ['brandy', '🍷 Brandy', /brandy|cognac/i], ['tequila', '🌵 Tequila', /tequila|mezcal/i], ['wine', '🍷 Wine', /wine|champagne|sparkling/i], ['rtd', '🍹 Breezers & RTD', /rtd|breezer|cooler/i],
+  ['local', '🥃 Country & local', /rml|desi|country/i], ['other', '🥃 Other liquor', null], ['cocktail', '🍸 Cocktails', null], ['food', '🍽️ Food', null], ['snack', '🍟 Snacks', null], ['drink', '🥤 Soft drinks & mixers', null]];
+const BAR_TYPE_TXT = Object.fromEntries(BAR_TYPES.map(([k, l]) => [k, l]));
+function barType(i) {
+  if (!i) return 'other';
+  if (i.kind === 'cocktail' || i.kind === 'food' || i.kind === 'snack' || i.kind === 'drink') return i.kind;
+  const c = (i.category || '').trim(), n = i.name || '';
+  for (const [k, , re] of BAR_TYPES) if (re && re.test(c)) return k;
+  if (/scotch|single malt/i.test(n)) return 'scotch';
+  for (const [k, , re] of BAR_TYPES) if (re && re.test(n)) return k;
+  return 'other';
+}
+const barTypeOrder = k => { const x = BAR_TYPES.findIndex(t => t[0] === k); return x < 0 ? 99 : x; };
+// "Kingfisher Premium Lager · Pint · 650ml" → brand "Kingfisher Premium Lager", size "Pint 650 ml" (older names included)
+const BAR_SIZE_RE = /^(\d+\s*ml|pint|full|full bottle|half|half bottle|quarter|can|bottle|quart|pitcher|tower|peg|nip|\d+\s*ml peg)(\s+\d+\s*ml)?$/i;
+function barSplitName(i) {
+  const parts = String(i.name || '').split(/\s·\s/).map(x => x.trim()), sz = [];
+  while (parts.length > 1 && BAR_SIZE_RE.test(parts[parts.length - 1])) sz.unshift(parts.pop());
+  let size = sz.join(' ').replace(/(\d+)\s*ml/gi, '$1 ml').replace(/\bfull bottle\b/i, 'Full bottle').replace(/^\w/, c => c.toUpperCase());
+  if (!size) size = i.kind === 'peg' ? (i.ml || 30) + ' ml' : i.kind === 'bottle' ? 'Bottle' : '';
+  return { brand: parts.join(' · '), size };
+}
+const barBrandKey = i => barSplitName(i).brand;
+const barSizeTxt = i => barSplitName(i).size;
+const barSizeSort = i => i.kind === 'peg' ? (i.ml || 30) : 10000 + (+((barSizeTxt(i).match(/(\d+)\s*ml/i) || [])[1]) || 9999);
+// beer size name: the pack name from your stock when it is a known one (Pint / Full / Quart / Can / Bottle), else by ml
+const beerSize = (ml, pack) => { const k = String(pack || '').trim(), known = /^(pint|full|quart|can|bottle|pitcher|tower|draught|keg)$/i.test(k); return (known ? k[0].toUpperCase() + k.slice(1).toLowerCase() : ml <= 375 ? 'Pint' : ml >= 600 ? 'Full' : 'Bottle') + ' ' + ml + ' ml'; };
+const spiritSize = ml => (ml >= 700 ? 'Full bottle' : ml >= 330 ? 'Half bottle' : ml >= 150 ? 'Quarter' : 'Bottle') + ' ' + ml + ' ml';
+// group a list of items: [{type, brands:[{key, items:[…sizes]}]}] — liquor and cocktails grouped by brand, food listed one per row
+function barGroupMenu(items) {
+  const T = {};
+  items.forEach(i => { const ty = barType(i), liq = i.kind === 'peg' || i.kind === 'bottle', key = liq ? barBrandKey(i) : i.id; ((T[ty] = T[ty] || {})[key] = T[ty][key] || []).push(i); });
+  return Object.keys(T).sort((a, b) => barTypeOrder(a) - barTypeOrder(b)).map(ty => ({ type: ty, brands: Object.entries(T[ty]).map(([key, L]) => ({ key: L.length > 1 || L[0].kind === 'peg' || L[0].kind === 'bottle' ? (L[0].kind === 'peg' || L[0].kind === 'bottle' ? key : L[0].name) : L[0].name, items: L.sort((a, b) => barSizeSort(a) - barSizeSort(b)) })).sort((a, b) => a.key.localeCompare(b.key)) }));
+}

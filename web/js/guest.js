@@ -43,17 +43,26 @@ function gRender() {
   gBillHooks();
 }
 function gMenu() {
-  const V = G.v, kinds = Object.keys(GK).filter(k => V.items.some(i => i.kind === k));
-  const L = V.items.filter(i => (G.kind === 'all' || i.kind === G.kind) && (!G.q || (i.name + ' ' + i.category).toLowerCase().includes(G.q.toLowerCase())));
-  const groups = [...new Set(L.map(i => i.kind + '|' + (i.category || '')))];
+  const V = G.v, all = V.items, types = [...new Set(all.map(barType))].sort((a, b) => barTypeOrder(a) - barTypeOrder(b));
+  if (G.kind !== 'all' && !types.includes(G.kind)) G.kind = 'all';
+  const L = all.filter(i => (G.kind === 'all' || barType(i) === G.kind) && (!G.q || (i.name + ' ' + (i.category || '')).toLowerCase().includes(G.q.toLowerCase())));
   const cf = V.bar.cfg || {}, age = cf.age_note ?? 'Liquor is served only to guests of legal drinking age. Please carry an ID.';
-  return `${cf.welcome ? `<p class="gwel">${esc(cf.welcome)}</p>` : ''}${age && V.items.some(i => ['peg', 'bottle', 'cocktail'].includes(i.kind)) ? `<p class="gwel" style="font-size:12px;opacity:.8">🔞 ${esc(age)}</p>` : ''}
-   <input id="gq" class="gsearch" placeholder="Search the menu" value="${esc(G.q)}">
-   <div class="gkinds"><button data-gk="all" class="${G.kind === 'all' ? 'on' : ''}">All</button>${kinds.map(k => `<button data-gk="${k}" class="${G.kind === k ? 'on' : ''}">${GK[k]}</button>`).join('')}</div>
-   ${groups.map(gk => { const [k, c] = gk.split('|'); return `<h3 class="gcat">${GK[k]}${c ? ' · ' + esc(c) : ''}</h3>${L.filter(i => i.kind === k && (i.category || '') === c).map(i => `<div class="gitem${(G.photos || {})[i.id] ? ' hasph' : ''}">${(G.photos || {})[i.id] ? `<img class="gph" src="${G.photos[i.id]}" alt="" loading="lazy">` : ''}
-     <div class="gi"><div class="gin"><span class="vdot ${i.veg ? 'v' : 'nv'}"></span>${esc(i.name)}</div>${i.note ? `<div class="gnote">${esc(i.note)}</div>` : ''}
-      <div class="gpr">${i.offer_pct ? `<s>${inr(i.price)}</s> <b>${inr(gPrice(i))}</b> <span class="goff">${i.offer_pct}% off</span>` : `<b>${inr(i.price)}</b>`}</div></div>
-     ${G.cart[i.id] ? `<div class="gqty"><button data-ga="${i.id}|-1">−</button><b>${G.cart[i.id]}</b><button data-ga="${i.id}|1">+</button></div>` : `<button class="gadd" data-ga="${i.id}|1">ADD</button>`}</div>`).join('')}`; }).join('') || '<p class="mute" style="text-align:center;padding:30px">Nothing matches.</p>'}
+  const ph = i => (G.photos || {})[i.id];
+  const price = i => i.offer_pct ? `<s>${inr(i.price)}</s> <b>${inr(gPrice(i))}</b>` : `<b>${inr(i.price)}</b>`;
+  const qty = i => G.cart[i.id] ? `<div class="gqty"><button data-ga="${i.id}|-1">−</button><b>${G.cart[i.id]}</b><button data-ga="${i.id}|1">+</button></div>` : `<button class="gadd" data-ga="${i.id}|1">ADD</button>`;
+  const one = i => `<div class="gitem${ph(i) ? ' hasph' : ''}">${ph(i) ? `<img class="gph" src="${ph(i)}" alt="" loading="lazy">` : ''}
+     <div class="gi"><div class="gin">${['food', 'snack'].includes(i.kind) ? `<span class="vdot ${i.veg ? 'v' : 'nv'}"></span>` : ''}${esc(i.name)}</div>${i.note ? `<div class="gnote">${esc(i.note)}</div>` : ''}
+      <div class="gpr">${price(i)}${i.offer_pct ? ` <span class="goff">${i.offer_pct}% off</span>` : ''}</div></div>${qty(i)}</div>`;
+  // a liquor brand is one card; each size (30 / 60 / 90 ml, pint, full, can, bottle) is a line with its own ADD
+  const brand = b => { const f = b.items.find(ph); return `<div class="gitem gbrand${f ? ' hasph' : ''}">${f ? `<img class="gph" src="${ph(f)}" alt="" loading="lazy">` : ''}<div class="gi" style="flex:1">
+     <div class="gin">${esc(b.key)}</div>${b.items[0].offer_pct ? `<span class="goff">${b.items[0].offer_pct}% off now</span>` : ''}
+     ${b.items.map(i => `<div class="gsize"><span>${esc(barSizeTxt(i) || 'Bottle')}</span><span class="gpr">${price(i)}</span>${qty(i)}</div>`).join('')}</div></div>`; };
+  return `${cf.welcome ? `<p class="gwel">${esc(cf.welcome)}</p>` : ''}${age && all.some(i => ['peg', 'bottle', 'cocktail'].includes(i.kind)) ? `<p class="gwel" style="font-size:12px;opacity:.8">🔞 ${esc(age)}</p>` : ''}
+   <input id="gq" class="gsearch" placeholder="Search beer, whisky, food…" value="${esc(G.q)}">
+   <div class="gkinds"><button data-gk="all" class="${G.kind === 'all' ? 'on' : ''}">All</button>${types.map(k => `<button data-gk="${k}" class="${G.kind === k ? 'on' : ''}">${BAR_TYPE_TXT[k]}</button>`).join('')}</div>
+   ${barGroupMenu(L).map(g => `<h3 class="gcat">${BAR_TYPE_TXT[g.type]}</h3>${['food', 'snack', 'drink', 'cocktail'].includes(g.type)
+      ? [...new Set(g.brands.map(b => b.items[0].category || ''))].map(c => `${c ? `<div class="gsub">${esc(c)}</div>` : ''}${g.brands.filter(b => (b.items[0].category || '') === c).map(b => b.items.map(one).join('')).join('')}`).join('')
+      : g.brands.map(brand).join('')}`).join('') || '<p class="mute" style="text-align:center;padding:30px">Nothing matches.</p>'}
    <div style="height:120px"></div>`;
 }
 const gCartN = () => sum(Object.values(G.cart), x => x), gCartT = () => sum(Object.entries(G.cart), ([id, q]) => { const i = gi(id); return i ? q * gPrice(i) : 0; });
