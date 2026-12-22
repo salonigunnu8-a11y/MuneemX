@@ -216,7 +216,7 @@ function render() {
   SCAN_HANDLER = null; closeCamera();
   const t = SES.tenantId ? tenant() : null;
   setBrand(t ? t.color : '#0f766e');
-  const nav = NAV.filter(n => n.roles.includes(role()) && (!n.feat || has(n.feat)));
+  const nav = NAV.filter(n => allowed(n.k));
   const title = (NAV.find(n => n.k === VIEW) || {}).t || '';
   const shops = t ? tShops() : [];
   const bar = bottomNav(nav), live = t ? (API.mode === 'demo' ? `<button class="chip" id="simbtn" title="Generates demo sales every few seconds"><span class="dot ${S.sim ? 'live' : ''}"></span><span class="lt">${S.sim ? 'Live demo on' : 'Live demo off'}</span></button>` : `<span class="chip"><span class="dot live"></span><span class="lt">Live</span></span>`) : '';

@@ -717,3 +717,25 @@ function barGroupMenu(items) {
   items.forEach(i => { const ty = barType(i), liq = i.kind === 'peg' || i.kind === 'bottle', key = liq ? barBrandKey(i) : i.id; ((T[ty] = T[ty] || {})[key] = T[ty][key] || []).push(i); });
   return Object.keys(T).sort((a, b) => barTypeOrder(a) - barTypeOrder(b)).map(ty => ({ type: ty, brands: Object.entries(T[ty]).map(([key, L]) => ({ key: L.length > 1 || L[0].kind === 'peg' || L[0].kind === 'bottle' ? (L[0].kind === 'peg' || L[0].kind === 'bottle' ? key : L[0].name) : L[0].name, items: L.sort((a, b) => barSizeSort(a) - barSizeSort(b)) })).sort((a, b) => a.key.localeCompare(b.key)) }));
 }
+
+/* ---------- services switched on/off by the platform admin reach open portals ----------
+   The menus come from the workspace's services (Liquor shop / Bar) loaded at sign-in. If the admin changes them
+   while a portal is open, re-check every minute and whenever the tab comes back to the front. */
+async function mxModulesCheck() {
+  try {
+    if (typeof API === 'undefined' || API.mode !== 'cloud' || !SES || !SES.tenantId || SES.imp || document.hidden || !navigator.onLine) return;
+    if (typeof role === 'function' && role() === 'superadmin') return;
+    const tn = tenant(); if (!tn) return;
+    const { data, error } = await CloudAPI._client().from('tenants').select('modules').eq('id', SES.tenantId).maybeSingle();
+    if (error || !data) return;
+    const now = (data.modules && data.modules.length ? data.modules : ['shop']).slice().sort().join(','), was = (tn.modules || ['shop']).slice().sort().join(',');
+    if (now === was) return;
+    tn.modules = now.split(',');
+    if (typeof BAR !== 'undefined') BAR = null;
+    toast(tn.modules.includes('bar') ? 'Bar service is now on for this workspace' : 'Bar service was switched off for this workspace', 'info');
+    if (typeof allowed === 'function' && !allowed(VIEW)) go(homeView()); else if (typeof render === 'function') render();
+  } catch (e) { /* try again next time */ }
+}
+setInterval(mxModulesCheck, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) mxModulesCheck(); });
+window.addEventListener('focus', () => mxModulesCheck());
