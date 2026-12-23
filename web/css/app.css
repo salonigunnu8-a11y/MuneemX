@@ -504,3 +504,28 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .dkbar.o span{background:linear-gradient(90deg,#ffb36b,#e6782a)}.dkbar.r span{background:linear-gradient(90deg,#ff8a80,#d6453b)}.dkbar.b span{background:linear-gradient(90deg,#7b93ff,#3d52c4)}
 @media (max-width:700px){.dkhead .dkst{grid-template-columns:repeat(5,1fr);width:100%}.dkhead .dkst button{padding:5px 2px;font-size:11px}.dkdates,.dkdl{width:100%}.dkdates input{flex:1}.dkdl .btn{flex:1}}
 @media (max-width:900px){.dkgrid .kpi.dk{grid-column:1 / -1;order:0}}
+/* AI Manager alert card */
+.aialert{margin-top:14px;border:1.5px solid color-mix(in srgb,var(--bad) 35%,transparent);background:color-mix(in srgb,var(--bad) 6%,var(--card))}
+.aiic{width:40px;height:40px;display:grid;place-items:center;animation:aibob 2.4s ease-in-out infinite}.aiic svg{width:40px;height:40px}
+@keyframes aibob{50%{transform:translateY(-3px) rotate(-4deg)}}
+/* notifications bell */
+.nbell{position:relative}
+.nbell .nb{display:none;position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:10.5px;font-weight:800;line-height:18px;padding:0 4px;border:2px solid var(--card)}
+.nbell.has .nb{display:block}
+.nbell.has svg{color:var(--bad)}
+.nbell.ring svg{animation:ntring 1s ease 2;transform-origin:50% 10%}
+@keyframes ntring{10%,30%,50%{transform:rotate(16deg)}20%,40%,60%{transform:rotate(-16deg)}70%{transform:none}}
+.ntpop{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:500;width:min(520px,calc(100vw - 24px));display:flex;gap:12px;align-items:center;background:var(--card);border:2px solid var(--c);border-left-width:8px;border-radius:16px;padding:12px 14px;box-shadow:0 18px 40px rgba(15,23,42,.25);animation:ntin .45s cubic-bezier(.2,.8,.2,1.3);cursor:pointer}
+.ntpop.out{opacity:0;transform:translate(-50%,-20px);transition:.3s}
+@keyframes ntin{from{opacity:0;transform:translate(-50%,-30px) scale(.95)}}
+.ntpi{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;font-size:22px;background:color-mix(in srgb,var(--c,#3d52c4) 12%,transparent)}
+.ntsend{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:12px;background:color-mix(in srgb,var(--brand) 4%,transparent)}
+.ntsend summary{cursor:pointer}
+.ntsend input,.ntsend textarea{margin-top:8px}
+.ntkinds{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.ntkinds button{border:1.5px solid var(--line);background:var(--card);border-radius:20px;padding:6px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer;color:var(--ink)}
+.ntkinds button.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--card))}
+.ntlist{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto}
+.ntit{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:14px;border-left:5px solid var(--c)}
+.ntit.un{background:color-mix(in srgb,var(--c) 7%,var(--card))}
+.ntit.un b::after{content:' •';color:var(--bad)}

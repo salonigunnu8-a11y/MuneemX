@@ -234,7 +234,7 @@ function render() {
   </aside><main>
    <div class="top"><button class="burger" id="burger" aria-label="Open menu">${ic('menu', 22)}</button><h1>${title}</h1><span class="sp"></span>
     ${shopPick}${live}
-    <span class="tools">${toolsHtml()}</span>
+    ${typeof bellHtml === 'function' ? bellHtml() : ''}<span class="tools">${toolsHtml()}</span>
     <span class="chip uchip"><span class="av" style="width:22px;height:22px;font-size:10px">${ini(me().name)}</span>${esc(String(me().name).split(/[ @]/)[0])} · ${role()}</span>
    </div>
    <div id="subbar">${subBanner()}</div><div class="content" id="view"></div>
@@ -242,6 +242,7 @@ function render() {
   wireShell();
   $$('.nav a,.bnav a').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.k; if (k === '__more') { openDrawer(); return; } closeDrawer(true); k === '__out' ? logout() : k === '__pw' ? changePasswordModal() : go(k); });
   wireTools(render);
+  if (typeof wireBell === 'function') try { wireBell(); } catch (e) { console.warn(e); }
   if ($('#shopsel')) $('#shopsel').onchange = e => { SES.shop = e.target.value; saveSes(); CART = null; render(); };
   if ($('#simbtn')) $('#simbtn').onclick = () => { S.sim = !S.sim; API.save(); render(); toast(S.sim ? 'Live demo: sales will stream in from salesmen' : 'Live demo paused'); };
   if ($('#impx')) $('#impx').onclick = async () => { await run(() => API.exitWorkspace()); go('platform'); };
