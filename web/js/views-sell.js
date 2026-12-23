@@ -579,7 +579,10 @@ function rushStop() { clearTimeout(RUSH.timer); clearInterval(RUSH.tick); Object
 async function rushCommit() { if (!CART || !CART.lines.length) { rushStop(); return; } clearTimeout(RUSH.timer); clearInterval(RUSH.tick); RUSH.armed = false; const s = await lockCart(true); if (!s) { RUSH.armed = true; RUSH.held = true; rushBar(); } else rushStop(); }
 function rushBar() {
   const c = $('#cart'); if (!c || !CART || !CART.lines.length) return;
-  let b = $('#rushbar'); if (!b) { b = document.createElement('div'); b.id = 'rushbar'; c.prepend(b); }
+  // on phones the bill is far below the scan box — show the countdown right under the scan box there
+  const si = $('#scanin'), mc = $('#minicart'), phone = mc && getComputedStyle(mc).display !== 'none', host = phone && si && si.closest('.card') ? si.closest('.card') : null;
+  let b = $('#rushbar'); if (b && (host ? b.parentNode !== host : b.parentNode !== c)) { b.remove(); b = null; }
+  if (!b) { b = document.createElement('div'); b.id = 'rushbar'; if (host) { b.style.margin = '10px 0 0'; host.appendChild(b); } else c.prepend(b); }
   b.innerHTML = `<div class="rtop"><b id="rtxt"></b><span class="sp"></span><span class="rnet">${inr(cartCalc().net)}</span></div><div class="rprog"><span id="rprog"></span></div>
    <div class="rbtns"><button data-rm="Cash" class="${CART.mode === 'Cash' ? 'on' : ''}">💵 ${t('Cash')}</button><button data-rm="UPI" class="${CART.mode === 'UPI' ? 'on' : ''}">📱 ${t('UPI received')}</button><button id="rhold">${RUSH.held ? '▶ ' + t('Resume') : '⏸ ' + t('Hold')}</button><button id="rnow" class="go">✓ ${t('Lock now')}</button></div>`;
   $$('#rushbar [data-rm]').forEach(x => x.onclick = () => { CART.mode = x.dataset.rm; CART.upiOk = CART.mode === 'UPI'; saveOpen(); renderCart(); if (!RUSH.held) rushArm(); });
