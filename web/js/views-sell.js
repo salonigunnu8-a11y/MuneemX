@@ -24,12 +24,8 @@ VIEWS.dashboard = function () {
   const multi = ids.length > 1;
   const aial = has('ai') ? aiAlerts(ids) : [];
   $('#view').innerHTML = `${aial.length ? `<div class="flash bad" style="margin:0 0 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${ic('alert', 16)} <span><b>${t('AI Manager')}:</b> ${aial.length} ${t(aial.length === 1 ? 'product is' : 'products are')} ${t('below 20% of demand')} — ${esc(aial.slice(0, 3).map(r => pname(r.p) + ' ' + r.p.pack).join(', '))}${aial.length > 3 ? '…' : ''}</span><span class="sp"></span><button class="btn sm" id="dbaim">${t('See purchase plan')} →</button></div>` : ''}
-  <div class="grid g4">
-   <div class="card kpi dk dks" id="dksale">${dashSales(ids, SUB.dsale || 'today')}</div>
-   <div class="card kpi dk" id="dkbot">${dashBottles(td, rev)}</div>
-   <div class="card kpi dk" id="dkpay">${dashPay(td, SUB.dpay || 'all')}</div>
-   <div class="card kpi"><div class="l">Gross margin − expenses</div><div class="v">${inr(gp - ex)}</div><div class="s">Margin ${inr(gp)} · expenses ${inr(ex)}</div></div>
-  </div>
+  <div class="dkhead" id="dkhead"></div>
+  <div class="grid g4 dkgrid" id="dkgrid"></div>
   <div class="card udharbar" id="stockbar" style="margin-top:14px;cursor:pointer">${(() => { const A = stockAlerts(scope()); return `<div class="row wrap">${ic('box', 18)}<b>${t('Stock health')}</b><span class="badge ${A.out ? 'bad' : 'ok'}">${A.out} ${t('out of stock')}</span><span class="badge ${A.low ? 'warn' : 'ok'}">${A.low} ${t('running low')}</span><span class="small mute">${A.reorder} ${t('to reorder')} · ${t('dead stock')} ${inrK(Math.round(A.deadV))}</span><span class="sp"></span><span class="small b" style="color:var(--brand)">${t('Order list')} →</span></div>`; })()}</div>
   <div class="card udharbar" id="udharbar" style="margin-top:14px"><div class="row wrap">${ic('book', 18)}<b>Udhar (credit) pending</b><span id="udp" class="b" style="font-size:20px;color:var(--warn)">…</span><span class="small mute" id="udn"></span><span class="sp"></span><span class="small">${t('Udhar given today')}: <b>${inr(udharT)}</b> · ${t('Collected today')}: <b>${inr(collT)}</b></span><button class="btn sm" id="goud">Open Udhar →</button></div></div>
   <div class="grid g21" style="margin-top:14px">
@@ -52,8 +48,7 @@ VIEWS.dashboard = function () {
    <div class="card"><h3>Reorder alerts<span class="sp"></span><a class="small" style="cursor:pointer;color:var(--brand)" id="goinv">Inventory →</a></h3>${low.length ? `<div class="tbl" style="max-height:300px;border:0"><table>${low.slice(0, 14).map(l => `<tr><td><div class="b small">${esc(pname(l.p))}</div><div class="small mute">${ppack(l.p)}${multi ? ' · ' + esc(shopById(l.id).name) : ''}</div></td><td class="r"><span class="badge ${l.q <= 0 ? 'bad' : 'warn'}">${l.q <= 0 ? 'Out' : l.q + ' left'}</span></td></tr>`).join('')}</table></div>` : '<div class="empty">All stocked up</div>'}</div>
   </div>`;
   $('#goinv').onclick = () => go('inventory');
-  const wireSale = () => $$('[data-dsale]').forEach(b => b.onclick = () => { SUB.dsale = b.dataset.dsale; $('#dksale').innerHTML = dashSales(ids, SUB.dsale); wireSale(); }); wireSale();
-  const wirePay = () => $$('[data-dpay]').forEach(b => b.onclick = () => { SUB.dpay = b.dataset.dpay; $('#dkpay').innerHTML = dashPay(td, SUB.dpay); wirePay(); }); wirePay();
+  dashTop(ids);
   if ($('#dbaim')) $('#dbaim').onclick = () => go('aimanager');
   $('#goud').onclick = () => go('credit');
   { const g4 = $('#view .grid.g4'); if (g4 && typeof guaranteeMini === 'function') { g4.insertAdjacentHTML('afterend', '<div id="dbg"></div>'); guaranteeMini($('#dbg')); } }
@@ -599,7 +594,10 @@ function rushPaint() {
   tx.textContent = `⚡ ${t('Locks in')} ${Math.ceil(left / 1000)}s · ${CART.mode === 'UPI' ? 'UPI' : t('Cash')}`; pg.style.width = (left / (secs * 1000) * 100) + '%';
 }
 
-/* ---------- dashboard cards: bottles by size, money by payment mode (with ⚡ rush tab) ---------- */
+/* =========================================================
+   Dashboard top: one period (Today / Yesterday / Week / Month / custom dates) drives all four cards —
+   Sales, Bills · Bottles, Payments (All / ⚡ Rush) and P/L — plus PDF / Excel summary
+   ========================================================= */
 const DASH_ART = k => typeof art === 'function' ? art(k) : '';
 function sizeClass(p) {
   if (!p) return 'other';
@@ -612,48 +610,102 @@ function sizeClass(p) {
   return 'other';
 }
 const SIZE_ROWS = [['full', 'Bottle (Full)', 1], ['half', 'Half', .82], ['quarter', 'Quarter', .66], ['nip', 'Nip', .5], ['beer', 'Beer', 0], ['other', 'Others', 0]];
-function dashBottles(td, rev) {
-  const q = {}; td.forEach(s => s.items.forEach(i => { const k = sizeClass(prodById(i.pid)); q[k] = (q[k] || 0) + i.qty; }));
-  const tot = sum(Object.values(q), x => x), mx = Math.max(1, ...Object.values(q));
-  const rows = SIZE_ROWS.filter(([k]) => k !== 'other' || q.other);
+const DPER_TABS = [['today', 'Today', 'gauge'], ['yday', 'Yesterday', 'calendar'], ['week', 'Week', 'chart'], ['month', 'Month', 'pie'], ['custom', 'Dates', 'register']];
+function dashPer() { try { return JSON.parse(sessionStorage.getItem('mx_dper')) || { k: 'today' }; } catch (e) { return { k: 'today' }; } }
+function setDashPer(o) { try { sessionStorage.setItem('mx_dper', JSON.stringify(o)); } catch (e) { } }
+// the period: [from, to) plus the matching earlier period for the % change
+function dashRange(P) {
+  const now = Date.now(), t0 = sod(now), d = new Date(t0 + 7 * 3600e3), dow = (d.getDay() + 6) % 7, w0 = t0 - dow * DAY;
+  const m0 = sod(new Date(d.getFullYear(), d.getMonth(), 1, 12).getTime()), pm0 = sod(new Date(d.getFullYear(), d.getMonth() - 1, 1, 12).getTime());
+  if (P.k === 'yday') return { a: t0 - DAY, b: t0, pa: t0 - 2 * DAY, pb: t0 - DAY, cmp: 'vs the day before', label: fmtDay(t0 - DAY) };
+  if (P.k === 'week') return { a: w0, b: now, pa: w0 - 7 * DAY, pb: now - 7 * DAY, cmp: 'vs last week, same days', label: fmtDay(w0) + ' – ' + fmtDay(t0) };
+  if (P.k === 'month') return { a: m0, b: now, pa: pm0, pb: Math.min(m0, pm0 + (now - m0)), cmp: 'vs last month, same days', label: new Date(t0 + 7 * 3600e3).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) };
+  if (P.k === 'custom' && P.f && P.t) { const a = d0of(P.f) + BIZ, b = Math.min(d0of(P.t) + BIZ + DAY, now), len = b - a; return { a, b, pa: a - len, pb: a, cmp: 'vs the same number of days before', label: fmtDay(a) + (P.t !== P.f ? ' – ' + fmtDay(d0of(P.t) + BIZ) : '') }; }
+  return { a: t0, b: now, pa: t0 - DAY, pb: now - DAY, cmp: 'vs same time yesterday', label: fmtDay(t0) };
+}
+const fmtDay = ts => new Date(ts + 7 * 3600e3).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+function dashData(ids, R) {
+  const L = liveSales(ids, R.a, R.b), PL = liveSales(ids, R.pa, R.pb);
+  const sell = sum(L, x => x.total), buy = sum(L, x => x.cost), exp = sum(S.expenses.filter(e => ids.includes(e.shopId) && e.ts >= R.a && e.ts < R.b), e => e.amount);
+  return { L, sell, prev: sum(PL, x => x.total), hasPrev: !S.loadedFrom || R.pa >= S.loadedFrom, buy, exp, pl: sell - buy - exp, bottles: sum(L, units) };
+}
+async function dashTop(ids) {
+  const P = dashPer(), R = dashRange(P);
+  $('#dkhead').innerHTML = `<div class="dkhl"><b>${t('Summary')}</b><span class="mute small">${esc(R.label)}${ids.length > 1 ? ' · ' + t('All shops') : ''}</span></div><span class="sp"></span>
+   <div class="dkst">${DPER_TABS.map(([k, l, a]) => `<button data-dper="${k}" class="${P.k === k ? 'on' : ''}"><span class="dkic">${DASH_ART(a)}</span>${t(l)}</button>`).join('')}</div>
+   ${P.k === 'custom' ? `<span class="dkdates"><input type="date" id="dkf" value="${P.f || dk(Date.now() - 6 * DAY)}" max="${dk(Date.now())}"><span>→</span><input type="date" id="dkt" value="${P.t || dk(Date.now())}" max="${dk(Date.now())}"></span>` : ''}
+   <span class="dkdl"><button class="btn sm" id="dkpdf">${ic('receipt', 14)} PDF</button><button class="btn sm" id="dkxls">${ic('grid', 14)} Excel</button></span>`;
+  $$('[data-dper]').forEach(b => b.onclick = () => { const k = b.dataset.dper, o = { ...dashPer(), k }; if (k === 'custom' && !o.f) { o.f = dk(Date.now() - 6 * DAY); o.t = dk(Date.now()); } setDashPer(o); dashTop(ids); });
+  const dch = () => { const f = $('#dkf').value, tt = $('#dkt').value; if (!f || !tt) return; setDashPer({ k: 'custom', f: f <= tt ? f : tt, t: f <= tt ? tt : f }); dashTop(ids); };
+  if ($('#dkf')) { $('#dkf').onchange = dch; $('#dkt').onchange = dch; }
+  // older data than what is in the app: fetch it first
+  if (S.loadedFrom && R.pa < S.loadedFrom && API.ensureRange) {
+    $('#dkgrid').innerHTML = `<div class="card kpi" style="grid-column:1/-1;text-align:center"><span class="spin dk"></span> ${t('Loading older sales…')}</div>`;
+    try { await API.ensureRange(Math.max(R.pa, Date.now() - 400 * DAY)); } catch (e) { toast(errText(e), 'bad'); }
+    if (VIEW !== 'dashboard') return;
+  }
+  const D = dashData(ids, R);
+  $('#dkgrid').innerHTML = `<div class="card kpi dk" id="dksale">${dashSales(D, R)}</div><div class="card kpi dk" id="dkbot">${dashBottles(D)}</div><div class="card kpi dk" id="dkpay">${dashPay(D.L, dashPer().pay || 'all')}</div><div class="card kpi dk" id="dkpl">${dashPL(D)}</div>`;
+  const wirePay = () => $$('[data-dpay]').forEach(b => b.onclick = () => { setDashPer({ ...dashPer(), pay: b.dataset.dpay }); $('#dkpay').innerHTML = dashPay(D.L, b.dataset.dpay); wirePay(); }); wirePay();
+  $('#dkxls').onclick = () => downloadBlob(xlsxBlob(dashSheets(ids, R, D)), `summary-${dk(R.a)}${R.b - R.a > DAY ? '-to-' + dk(R.b - 1) : ''}.xlsx`);
+  $('#dkpdf').onclick = () => { try { downloadBlob(dashPDF(ids, R, D), `summary-${dk(R.a)}${R.b - R.a > DAY ? '-to-' + dk(R.b - 1) : ''}.pdf`); } catch (e) { toast(errText(e), 'bad'); } };
+}
+function dashSales(D, R) {
+  const ch = D.hasPrev && D.prev ? (D.sell - D.prev) / D.prev * 100 : null, days = Math.max(1, Math.round((sod(R.b - 1) - R.a) / DAY) + 1);
+  const per = []; if (days > 1) for (let i = 0; i < Math.min(days, 62); i++) { const a = R.a + i * DAY; per.push(sum(D.L.filter(x => x.ts >= a && x.ts < a + DAY), x => x.total)); }
+  const mx = Math.max(1, ...per);
+  return `<div class="l">${t('Sales')}</div><div class="v dkv">${inr(D.sell)}</div>
+   <div class="s">${ch == null ? `<span class="mute">${D.hasPrev ? t('no sales in the period before') : t('not enough history to compare')}</span>` : `<span class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%</span> ${t(R.cmp)}`}</div>
+   <div class="dkrows">${[['receipt', 'Bills', D.L.length], ['bottle', 'Bottles', D.bottles], ['coins', 'Avg bill', inr(D.L.length ? D.sell / D.L.length : 0)], ...(days > 1 ? [['calendar', 'Per day', inr(D.sell / days)]] : [])].map(([a, l, x], i) => `<div class="dkrow c3" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl">${t(l)}</span><b>${x}</b></div>`).join('')}</div>
+   ${per.length > 1 ? `<div class="dkspark">${per.map((x, i) => `<span title="${inr(x)}" style="height:${Math.max(4, x / mx * 100)}%;animation-delay:${i * 25}ms"></span>`).join('')}</div>` : ''}`;
+}
+function dashBottles(D) {
+  const q = {}; D.L.forEach(s => s.items.forEach(i => { const k = sizeClass(prodById(i.pid)); q[k] = (q[k] || 0) + i.qty; }));
+  const tot = sum(Object.values(q), x => x), mx = Math.max(1, ...Object.values(q)), rows = SIZE_ROWS.filter(([k]) => k !== 'other' || q.other);
   return `<div class="l">${t('Bills · Bottles')}</div>
-   <div class="row" style="gap:10px;align-items:baseline"><div class="v">${td.length}</div><span class="small mute">${t('bills')} · ${t('Avg bill')} ${inr(td.length ? rev / td.length : 0)}</span></div>
+   <div class="row" style="gap:10px;align-items:baseline"><div class="v">${D.L.length}</div><span class="small mute">${t('bills')}</span></div>
    <div class="dkrows">${rows.map(([k, l, sc], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic" style="${sc ? `--sc:${sc}` : ''}">${DASH_ART(k === 'beer' ? 'beer' : k === 'other' ? 'catalog' : 'bottle')}</span><span class="dkl">${t(l)}</span><span class="dkbar"><span style="width:${(q[k] || 0) / mx * 100}%"></span></span><b>${q[k] || 0}</b></div>`).join('')}
     <div class="dkrow tot" style="--i:${rows.length}"><span class="dkic">${DASH_ART('boxes')}</span><span class="dkl">${t('Total')}</span><span class="dkbar"></span><b>${tot}</b></div></div>`;
 }
 function donut(parts, size = 92) {
   const T = sum(parts, x => x.v); const r = 34, C = 2 * Math.PI * r; let off = 0;
-  const segs = T ? parts.filter(x => x.v > 0).map((x, i) => { const len = x.v / T * C, sg = `<circle r="${r}" cx="46" cy="46" fill="none" stroke="${x.c}" stroke-width="16" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" style="--len:${len};--C:${C};animation-delay:${i * 120}ms" class="dseg"/>`; off += len; return sg; }).join('') : `<circle r="${r}" cx="46" cy="46" fill="none" stroke="var(--line)" stroke-width="16"/>`;
+  const segs = T ? parts.filter(x => x.v > 0).map((x, i) => { const len = x.v / T * C, sg = `<circle r="${r}" cx="46" cy="46" fill="none" stroke="${x.c}" stroke-width="16" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" style="--C:${C};animation-delay:${i * 120}ms" class="dseg"/>`; off += len; return sg; }).join('') : `<circle r="${r}" cx="46" cy="46" fill="none" stroke="var(--line)" stroke-width="16"/>`;
   return `<svg class="donut" viewBox="0 0 92 92" width="${size}" height="${size}"><g transform="rotate(-90 46 46)">${segs}</g><circle r="24" cx="46" cy="46" fill="var(--card)"/></svg>`;
 }
-function dashPay(td, tab) {
-  const L = tab === 'rush' ? td.filter(s => s.upiRef === 'RUSH') : td;
+function dashPay(all, tab) {
+  const L = tab === 'rush' ? all.filter(s => s.upiRef === 'RUSH') : all;
   const v = { cash: sum(L, s => s.cash), upi: sum(L, s => s.upi), card: sum(L, s => s.card || 0), udhar: sum(L, s => s.credit || 0) };
-  const tot = sum(L, s => s.total), dig = tot ? Math.round((v.upi + v.card) / tot * 100) : 0, nRush = td.filter(s => s.upiRef === 'RUSH').length;
+  const tot = sum(L, s => s.total), dig = tot ? Math.round((v.upi + v.card) / tot * 100) : 0, nRush = all.filter(s => s.upiRef === 'RUSH').length;
   const rows = [['cash', 'Cash', 'cash', '#22a06b'], ['upi', 'UPI', 'qr', '#3d52c4'], ['card', 'Card', 'wallet', '#e6782a'], ['udhar', 'Udhar', 'book', '#d6453b']];
   return `<div class="l row" style="gap:6px">${t('Payments')}<span class="sp"></span><span class="dktabs"><button data-dpay="all" class="${tab !== 'rush' ? 'on' : ''}">${t('All')}</button><button data-dpay="rush" class="${tab === 'rush' ? 'on' : ''}">⚡ ${t('Rush')}${nRush ? ' · ' + nRush : ''}</button></span></div>
    <div class="dkpw">${donut(rows.map(([k, , , c]) => ({ v: v[k], c })))}<div class="dkpay">${rows.map(([k, l, a, c], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl"><i style="background:${c}"></i>${t(l)}</span><b style="${k === 'udhar' && v[k] ? 'color:var(--bad)' : ''}">${inr(v[k])}</b></div>`).join('')}</div></div>
    <div class="s">${tab === 'rush' ? `⚡ ${L.length} ${t('rush bills')} · ${inr(tot)}` : `${dig}% ${t('digital')} · ${t('Total')} ${inr(tot)}`}</div>`;
 }
-
-/* ---------- Sales card: today / yesterday / this week / this month ---------- */
-function dashSales(ids, tab) {
-  const now = Date.now(), t0 = sod(now), d = new Date(t0), dow = (d.getDay() + 6) % 7, w0 = t0 - dow * DAY;
-  const m0 = sod(new Date(d.getFullYear(), d.getMonth(), 1, 12).getTime());
-  const pm0 = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12).getTime(), pm0s = sod(pm0);
-  const loaded = Math.min(...S.sales.map(x => x.ts), now);
-  const R = { today: [t0, now, t0 - DAY, now - DAY, 'vs same time yesterday'], yday: [t0 - DAY, t0, t0 - 2 * DAY, t0 - DAY, 'vs the day before'],
-    week: [w0, now, w0 - 7 * DAY, now - 7 * DAY, 'vs last week, same days'], month: [m0, now, pm0s, pm0s + (now - m0), 'vs last month, same days'] }[tab];
-  const L = liveSales(ids, R[0], R[1]), P = R[2] >= loaded - DAY ? liveSales(ids, R[2], R[3]) : null;
-  const v = sum(L, x => x.total), pv = P ? sum(P, x => x.total) : null, ch = pv ? (v - pv) / pv * 100 : null, bt = sum(L, units);
-  const days = tab === 'week' || tab === 'month' ? Math.max(1, Math.round((t0 - R[0]) / DAY) + 1) : 0;
-  const per = []; for (let i = 0; i < days; i++) { const a = R[0] + i * DAY; per.push(sum(liveSales(ids, a, a + DAY), x => x.total)); }
-  const mx = Math.max(1, ...per);
-  const tabs = [['today', 'Today', 'gauge'], ['yday', 'Yesterday', 'calendar'], ['week', 'Week', 'chart'], ['month', 'Month', 'pie']];
-  return `<div class="dkst">${tabs.map(([k, l, a]) => `<button data-dsale="${k}" class="${tab === k ? 'on' : ''}"><span class="dkic">${DASH_ART(a)}</span>${t(l)}</button>`).join('')}</div>
-   <div class="l" style="margin-top:10px">${t({ today: 'Sales today', yday: 'Sales yesterday', week: 'Sales this week', month: 'Sales this month' }[tab])}</div>
-   <div class="v dkv">${inr(v)}</div>
-   <div class="s">${ch == null ? `<span class="mute">${pv === 0 ? t('no sales in the period before') : t('not enough history to compare')}</span>` : `<span class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%</span> ${t(R[4])}`}</div>
-   <div class="dkrows">${[['receipt', 'Bills', L.length], ['bottle', 'Bottles', bt], ['coins', 'Avg bill', inr(L.length ? v / L.length : 0)], ...(days ? [['calendar', 'Per day', inr(v / days)]] : [])].map(([a, l, x], i) => `<div class="dkrow" style="--i:${i};grid-template-columns:24px 1fr auto"><span class="dkic">${DASH_ART(a)}</span><span class="dkl">${t(l)}</span><b>${x}</b></div>`).join('')}</div>
-   ${days > 1 ? `<div class="dkspark">${per.map((x, i) => `<span title="${inr(x)}" style="height:${Math.max(4, x / mx * 100)}%;animation-delay:${i * 25}ms"></span>`).join('')}</div>` : ''}`;
+function dashPL(D) {
+  const mx = Math.max(1, D.sell, D.buy + D.exp), mg = D.sell ? Math.round((D.sell - D.buy) / D.sell * 1000) / 10 : 0, neg = D.pl < 0;
+  const rows = [['cash', 'Total sale', D.sell, 'g'], ['cart', 'Purchase cost', D.buy, 'o'], ['wallet', 'Expenses', D.exp, 'r'], ['trophy', neg ? 'Loss' : 'Profit', Math.abs(D.pl), neg ? 'r' : 'b']];
+  return `<div class="l">${t('P/L report')}</div><div class="v dkv" style="color:${neg ? 'var(--bad)' : 'var(--ok)'}">${neg ? '−' : ''}${inr(Math.abs(D.pl))}</div>
+   <div class="s">${t(neg ? 'Loss' : 'Profit')} · ${t('margin')} ${mg}%</div>
+   <div class="dkrows">${rows.map(([a, l, x, c], i) => `<div class="dkrow pl ${i === 3 ? 'tot' : ''}" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl">${i === 1 ? '−' : i === 2 ? '−' : i === 3 ? '=' : ''} ${t(l)}</span><b style="${i === 3 ? `color:${neg ? 'var(--bad)' : 'var(--ok)'}` : ''}">${inr(x)}</b><span class="dkbar ${c}"><span style="width:${x / mx * 100}%"></span></span></div>`).join('')}</div>`;
+}
+function dashSheets(ids, R, D) {
+  const q = {}; D.L.forEach(s => s.items.forEach(i => { const k = sizeClass(prodById(i.pid)); q[k] = (q[k] || 0) + i.qty; }));
+  const pay = k => sum(D.L, s => k === 'credit' ? s.credit || 0 : s[k] || 0), rush = D.L.filter(s => s.upiRef === 'RUSH');
+  const days = []; for (let a = R.a; a < R.b; a += DAY) { const L = D.L.filter(x => x.ts >= a && x.ts < a + DAY); days.push([dk(a), L.length, sum(L, units), sum(L, s => s.cash), sum(L, s => s.upi), sum(L, s => s.card || 0), sum(L, s => s.credit || 0), sum(L, s => s.total), sum(L, s => s.cost)]); }
+  return [{ name: 'Summary', rows: [[tenant().name + ' — Summary'], ['Period', R.label], ['Shops', ids.map(id => (shopById(id) || {}).name).join(', ')], [],
+    ['Total sale', D.sell], ['Purchase (cost of goods sold)', D.buy], ['Expenses', D.exp], [D.pl < 0 ? 'Loss' : 'Profit', D.pl], ['Margin %', D.sell ? Math.round((D.sell - D.buy) / D.sell * 1000) / 10 : 0], [],
+    ['Bills', D.L.length], ['Bottles', D.bottles], ['Avg bill', D.L.length ? Math.round(D.sell / D.L.length) : 0], [],
+    ['Bottle (Full)', q.full || 0], ['Half', q.half || 0], ['Quarter', q.quarter || 0], ['Nip', q.nip || 0], ['Beer', q.beer || 0], ['Others', q.other || 0], [],
+    ['Cash', pay('cash')], ['UPI', pay('upi')], ['Card', pay('card')], ['Udhar', pay('credit')], ['Rush bills', rush.length], ['Rush sale', sum(rush, s => s.total)]] },
+  { name: 'Day by day', rows: [['Date', 'Bills', 'Bottles', 'Cash', 'UPI', 'Card', 'Udhar', 'Sale', 'Purchase cost'], ...days] }];
+}
+function dashPDF(ids, R, D) {
+  const d = new MiniPDF(), M = d.M, q = {}; D.L.forEach(s => s.items.forEach(i => { const k = sizeClass(prodById(i.pid)); q[k] = (q[k] || 0) + i.qty; }));
+  const rush = D.L.filter(s => s.upiRef === 'RUSH'), kv = (l, v, b) => { const r = [l, v]; r.bold = b; return r; };
+  d.text(M, d.y - 4, `${tenant().name} - Summary report`, 16, true); d.y -= 22;
+  d.text(M, d.y, `${R.label}  |  ${ids.map(id => (shopById(id) || {}).name).join(', ')}  |  Generated ${dtm(Date.now())}`, 9, false, 0.35); d.y -= 10;
+  d.heading('Profit & loss'); d.table([{ h: 'Item', w: .6 }, { h: 'Amount', w: .4, a: 'r' }], [kv('Total sale', inr(D.sell)), kv('Purchase (cost of goods sold)', '-' + inr(D.buy)), kv('Expenses', '-' + inr(D.exp)), kv(D.pl < 0 ? 'Loss' : 'Profit', inr(D.pl), true), kv('Margin', (D.sell ? Math.round((D.sell - D.buy) / D.sell * 1000) / 10 : 0) + '%')]);
+  d.heading('Bills & bottles'); d.table([{ h: 'Item', w: .6 }, { h: 'Count', w: .4, a: 'r' }], [kv('Bills', D.L.length), kv('Avg bill', inr(D.L.length ? D.sell / D.L.length : 0)), kv('Bottle (Full)', q.full || 0), kv('Half', q.half || 0), kv('Quarter', q.quarter || 0), kv('Nip', q.nip || 0), kv('Beer', q.beer || 0), ...(q.other ? [kv('Others', q.other)] : []), kv('Total bottles', D.bottles, true)]);
+  d.heading('Payments'); d.table([{ h: 'Mode', w: .6 }, { h: 'Amount', w: .4, a: 'r' }], [kv('Cash', inr(sum(D.L, s => s.cash))), kv('UPI', inr(sum(D.L, s => s.upi))), kv('Card', inr(sum(D.L, s => s.card || 0))), kv('Udhar', inr(sum(D.L, s => s.credit || 0))), kv('Total', inr(D.sell), true), kv('Rush bills (' + rush.length + ')', inr(sum(rush, s => s.total)))]);
+  return d.blob();
 }

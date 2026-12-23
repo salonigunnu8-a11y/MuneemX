@@ -491,3 +491,16 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 @keyframes dkpop{50%{transform:scale(1.3) rotate(-8deg)}}
 @keyframes dkup{from{transform:scaleY(0)}}
 @media (max-width:900px){.kpi.dks{grid-column:1 / -1;order:0}}
+/* dashboard header: one period for all four cards */
+.dkhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.dkhl{display:flex;flex-direction:column;line-height:1.2}.dkhl b{font-size:16px}
+.dkhead .dkst{grid-template-columns:repeat(5,minmax(64px,auto))}
+.dkhead .dkst button{padding:5px 10px 4px;font-size:12px}
+.dkdates{display:flex;align-items:center;gap:6px}.dkdates input{width:auto;padding:7px 8px;font-size:13px}
+.dkdl{display:flex;gap:6px}
+.dkrow.c3{grid-template-columns:24px 1fr auto}
+.dkrow.pl{grid-template-columns:24px 1fr auto;row-gap:3px}
+.dkrow.pl .dkbar{grid-column:2 / -1;height:6px}
+.dkbar.o span{background:linear-gradient(90deg,#ffb36b,#e6782a)}.dkbar.r span{background:linear-gradient(90deg,#ff8a80,#d6453b)}.dkbar.b span{background:linear-gradient(90deg,#7b93ff,#3d52c4)}
+@media (max-width:700px){.dkhead .dkst{grid-template-columns:repeat(5,1fr);width:100%}.dkhead .dkst button{padding:5px 2px;font-size:11px}.dkdates,.dkdl{width:100%}.dkdates input{flex:1}.dkdl .btn{flex:1}}
+@media (max-width:900px){.dkgrid .kpi.dk{grid-column:1 / -1;order:0}}
