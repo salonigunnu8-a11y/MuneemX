@@ -26,8 +26,8 @@ VIEWS.dashboard = function () {
   $('#view').innerHTML = `${aial.length ? `<div class="flash bad" style="margin:0 0 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${ic('alert', 16)} <span><b>${t('AI Manager')}:</b> ${aial.length} ${t(aial.length === 1 ? 'product is' : 'products are')} ${t('below 20% of demand')} — ${esc(aial.slice(0, 3).map(r => pname(r.p) + ' ' + r.p.pack).join(', '))}${aial.length > 3 ? '…' : ''}</span><span class="sp"></span><button class="btn sm" id="dbaim">${t('See purchase plan')} →</button></div>` : ''}
   <div class="grid g4">
    <div class="card kpi"><div class="l">Sales today</div><div class="v">${inr(rev)}</div><div class="s"><span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}%</span> vs same time yesterday</div></div>
-   <div class="card kpi"><div class="l">Bills · Bottles</div><div class="v">${td.length} · ${u}</div><div class="s">Avg bill ${inr(td.length ? rev / td.length : 0)}</div></div>
-   <div class="card kpi"><div class="l">Cash · UPI${card ? ' · Card' : ''}</div><div class="v" style="font-size:20px">${inrK(cash)} · ${inrK(upi)}${card ? ' · ' + inrK(card) : ''}</div><div class="s">${rev ? Math.round((upi + card) / rev * 100) : 0}% digital${udharT ? ` · <span style="color:var(--warn)">${t('Udhar')} ${inr(udharT)}</span>` : ''}</div></div>
+   <div class="card kpi dk" id="dkbot">${dashBottles(td, rev)}</div>
+   <div class="card kpi dk" id="dkpay">${dashPay(td, SUB.dpay || 'all')}</div>
    <div class="card kpi"><div class="l">Gross margin − expenses</div><div class="v">${inr(gp - ex)}</div><div class="s">Margin ${inr(gp)} · expenses ${inr(ex)}</div></div>
   </div>
   <div class="card udharbar" id="stockbar" style="margin-top:14px;cursor:pointer">${(() => { const A = stockAlerts(scope()); return `<div class="row wrap">${ic('box', 18)}<b>${t('Stock health')}</b><span class="badge ${A.out ? 'bad' : 'ok'}">${A.out} ${t('out of stock')}</span><span class="badge ${A.low ? 'warn' : 'ok'}">${A.low} ${t('running low')}</span><span class="small mute">${A.reorder} ${t('to reorder')} · ${t('dead stock')} ${inrK(Math.round(A.deadV))}</span><span class="sp"></span><span class="small b" style="color:var(--brand)">${t('Order list')} →</span></div>`; })()}</div>
@@ -52,6 +52,7 @@ VIEWS.dashboard = function () {
    <div class="card"><h3>Reorder alerts<span class="sp"></span><a class="small" style="cursor:pointer;color:var(--brand)" id="goinv">Inventory →</a></h3>${low.length ? `<div class="tbl" style="max-height:300px;border:0"><table>${low.slice(0, 14).map(l => `<tr><td><div class="b small">${esc(pname(l.p))}</div><div class="small mute">${ppack(l.p)}${multi ? ' · ' + esc(shopById(l.id).name) : ''}</div></td><td class="r"><span class="badge ${l.q <= 0 ? 'bad' : 'warn'}">${l.q <= 0 ? 'Out' : l.q + ' left'}</span></td></tr>`).join('')}</table></div>` : '<div class="empty">All stocked up</div>'}</div>
   </div>`;
   $('#goinv').onclick = () => go('inventory');
+  const wirePay = () => $$('[data-dpay]').forEach(b => b.onclick = () => { SUB.dpay = b.dataset.dpay; $('#dkpay').innerHTML = dashPay(td, SUB.dpay); wirePay(); }); wirePay();
   if ($('#dbaim')) $('#dbaim').onclick = () => go('aimanager');
   $('#goud').onclick = () => go('credit');
   { const g4 = $('#view .grid.g4'); if (g4 && typeof guaranteeMini === 'function') { g4.insertAdjacentHTML('afterend', '<div id="dbg"></div>'); guaranteeMini($('#dbg')); } }
@@ -595,4 +596,41 @@ function rushPaint() {
   if (RUSH.held) { tx.textContent = '⏸ ' + t('Paused — press Resume or Lock now'); pg.style.width = '100%'; pg.parentNode.classList.add('held'); return; }
   pg.parentNode.classList.remove('held');
   tx.textContent = `⚡ ${t('Locks in')} ${Math.ceil(left / 1000)}s · ${CART.mode === 'UPI' ? 'UPI' : t('Cash')}`; pg.style.width = (left / (secs * 1000) * 100) + '%';
+}
+
+/* ---------- dashboard cards: bottles by size, money by payment mode (with ⚡ rush tab) ---------- */
+const DASH_ART = k => typeof art === 'function' ? art(k) : '';
+function sizeClass(p) {
+  if (!p) return 'other';
+  if (/beer/i.test(p.category || '')) return 'beer';
+  const pk = String(p.pack || '').toLowerCase(), ml = +p.sizeMl || 0;
+  if (/nip/.test(pk) || (ml && ml <= 120)) return 'nip';
+  if (/quarter|pauwa|pava/.test(pk) || (ml > 120 && ml <= 250)) return 'quarter';
+  if (/half|addha|adha/.test(pk) || (ml > 250 && ml < 600)) return 'half';
+  if (/full|bottle|quart|khamba/.test(pk) || ml >= 600) return 'full';
+  return 'other';
+}
+const SIZE_ROWS = [['full', 'Bottle (Full)', 1], ['half', 'Half', .82], ['quarter', 'Quarter', .66], ['nip', 'Nip', .5], ['beer', 'Beer', 0], ['other', 'Others', 0]];
+function dashBottles(td, rev) {
+  const q = {}; td.forEach(s => s.items.forEach(i => { const k = sizeClass(prodById(i.pid)); q[k] = (q[k] || 0) + i.qty; }));
+  const tot = sum(Object.values(q), x => x), mx = Math.max(1, ...Object.values(q));
+  const rows = SIZE_ROWS.filter(([k]) => k !== 'other' || q.other);
+  return `<div class="l">${t('Bills · Bottles')}</div>
+   <div class="row" style="gap:10px;align-items:baseline"><div class="v">${td.length}</div><span class="small mute">${t('bills')} · ${t('Avg bill')} ${inr(td.length ? rev / td.length : 0)}</span></div>
+   <div class="dkrows">${rows.map(([k, l, sc], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic" style="${sc ? `--sc:${sc}` : ''}">${DASH_ART(k === 'beer' ? 'beer' : k === 'other' ? 'catalog' : 'bottle')}</span><span class="dkl">${t(l)}</span><span class="dkbar"><span style="width:${(q[k] || 0) / mx * 100}%"></span></span><b>${q[k] || 0}</b></div>`).join('')}
+    <div class="dkrow tot" style="--i:${rows.length}"><span class="dkic">${DASH_ART('boxes')}</span><span class="dkl">${t('Total')}</span><span class="dkbar"></span><b>${tot}</b></div></div>`;
+}
+function donut(parts, size = 92) {
+  const T = sum(parts, x => x.v); const r = 34, C = 2 * Math.PI * r; let off = 0;
+  const segs = T ? parts.filter(x => x.v > 0).map((x, i) => { const len = x.v / T * C, sg = `<circle r="${r}" cx="46" cy="46" fill="none" stroke="${x.c}" stroke-width="16" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" style="--len:${len};--C:${C};animation-delay:${i * 120}ms" class="dseg"/>`; off += len; return sg; }).join('') : `<circle r="${r}" cx="46" cy="46" fill="none" stroke="var(--line)" stroke-width="16"/>`;
+  return `<svg class="donut" viewBox="0 0 92 92" width="${size}" height="${size}"><g transform="rotate(-90 46 46)">${segs}</g><circle r="24" cx="46" cy="46" fill="var(--card)"/></svg>`;
+}
+function dashPay(td, tab) {
+  const L = tab === 'rush' ? td.filter(s => s.upiRef === 'RUSH') : td;
+  const v = { cash: sum(L, s => s.cash), upi: sum(L, s => s.upi), card: sum(L, s => s.card || 0), udhar: sum(L, s => s.credit || 0) };
+  const tot = sum(L, s => s.total), dig = tot ? Math.round((v.upi + v.card) / tot * 100) : 0, nRush = td.filter(s => s.upiRef === 'RUSH').length;
+  const rows = [['cash', 'Cash', 'cash', '#22a06b'], ['upi', 'UPI', 'qr', '#3d52c4'], ['card', 'Card', 'wallet', '#e6782a'], ['udhar', 'Udhar', 'book', '#d6453b']].filter(([k]) => k !== 'card' || v.card);
+  return `<div class="l row" style="gap:6px">${t('Payments')}<span class="sp"></span><span class="dktabs"><button data-dpay="all" class="${tab !== 'rush' ? 'on' : ''}">${t('All')}</button><button data-dpay="rush" class="${tab === 'rush' ? 'on' : ''}">⚡ ${t('Rush')}${nRush ? ' · ' + nRush : ''}</button></span></div>
+   <div class="row" style="gap:12px;align-items:center;margin-top:6px">${donut(rows.map(([k, , , c]) => ({ v: v[k], c })))}<div class="dkpay">${rows.map(([k, l, a, c], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl"><i style="background:${c}"></i>${t(l)}</span><b style="${k === 'udhar' && v[k] ? 'color:var(--bad)' : ''}">${inr(v[k])}</b></div>`).join('')}</div></div>
+   <div class="s">${tab === 'rush' ? `⚡ ${L.length} ${t('rush bills')} · ${inr(tot)}` : `${dig}% ${t('digital')} · ${t('Total')} ${inr(tot)}`}</div>`;
 }
