@@ -9,6 +9,7 @@ if (typeof offInstall === 'function') offInstall(API);
 
 
 const NAV = [
+  { k: 'menu', t: 'Menu', i: 'grid', roles: ['owner', 'manager', 'salesman', 'waiter', 'housekeeping', 'auditor'] },
   { k: 'platform', t: 'Clients', i: 'globe', roles: ['superadmin'] },
   { k: 'ideas', t: 'Growth roadmap', i: 'bulb', roles: ['superadmin'] },
   { k: 'dashboard', t: 'Dashboard', i: 'grid', roles: ['owner', 'manager'] , mod: 'shop' },
@@ -43,7 +44,7 @@ const NAV = [
 function setBrand(c) { document.documentElement.style.setProperty('--brand', c || '#6d28d9'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c || '#6d28d9'; }
 function homeView() { const r = role(); return r === 'superadmin' ? 'platform' : r === 'salesman' ? 'pos' : r === 'waiter' ? 'waiter' : r === 'housekeeping' ? 'housekeeping' : r === 'auditor' ? 'baraudit' : (typeof hasMod === 'function' && !hasMod('shop') && hasMod('bar')) ? 'bar' : 'dashboard'; }
 function allowed(v) { return NAV.some(n => n.k === v && n.roles.includes(role()) && (!n.feat || has(n.feat)) && (!n.mod || role() === 'superadmin' || (typeof hasMod === 'function' ? hasMod(n.mod) : n.mod === 'shop'))); }
-function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
+function go(v, fromHash) { closeCamera(); closeModal(); if (!allowed(v)) v = homeView(); VIEW = v; SUB = {}; if (typeof mxRecordView === 'function') try { mxRecordView(v); } catch (e) { } if (!fromHash) try { location.hash = v; } catch (e) { } render(); window.scrollTo(0, 0); }
 
 // password-reset links land here with #access_token=…&type=recovery (or #error=… when expired)
 const AUTH_HASH = new URLSearchParams(location.hash.slice(1));
@@ -265,7 +266,9 @@ function bottomNav(nav) {
   const icon = { dashboard: 'home' };
   const items = keys.map(k => `<a href="#${k}" data-k="${k}" class="${k === VIEW ? 'on' : ''} ${k === 'pos' && r !== 'salesman' ? 'fab' : ''}"><span class="bi">${ic(icon[k] || N(k).i, 22)}</span><span class="bl">${label[k] || N(k).t}</span></a>`);
   const more = !keys.includes(VIEW) && VIEW !== 'pos';
-  return `<nav class="bnav" id="bnav">${items.join('')}<a href="#" data-k="__more" class="${more ? 'on' : ''}"><span class="bi">${ic('more', 22)}</span><span class="bl">More</span></a></nav>`;
+  // last button opens the Menu screen (all features as icons); without it, the slide-out list
+  return has('menu') ? `<nav class="bnav" id="bnav">${items.join('')}<a href="#menu" data-k="menu" class="${more ? 'on' : ''}"><span class="bi">${ic('grid', 22)}</span><span class="bl">${t('Menu')}</span></a></nav>`
+    : `<nav class="bnav" id="bnav">${items.join('')}<a href="#" data-k="__more" class="${more ? 'on' : ''}"><span class="bi">${ic('more', 22)}</span><span class="bl">More</span></a></nav>`;
 }
 function openDrawer() { document.body.classList.add('drawer'); }
 function closeDrawer(fast) { document.body.classList.remove('drawer'); }

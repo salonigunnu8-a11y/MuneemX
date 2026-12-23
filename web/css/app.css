@@ -391,3 +391,41 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .ocard.fresh{box-shadow:0 0 0 2px var(--warn)}
 .oits .rej{padding:0 6px;min-height:22px;line-height:20px;color:var(--bad)}
+/* ===== Menu: colourful feature icons ===== */
+.mwrap{max-width:1100px;margin:0 auto}
+.msearch{display:flex;align-items:center;gap:10px;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:4px 8px 4px 16px;color:var(--mute);box-shadow:0 2px 10px rgba(15,23,42,.04)}
+.msearch input{border:0;background:transparent;box-shadow:none;font-size:16px;padding:11px 0;flex:1;min-width:0}
+.msearch input:focus{outline:0;box-shadow:none}
+.msearch button{border:0;background:transparent;color:var(--ink);width:40px;height:40px;border-radius:12px;display:grid;place-items:center;cursor:pointer}
+.msearch button.rec{background:var(--badbg);color:var(--bad);animation:mpulse 1s infinite}
+.msec{margin:22px 4px 10px;font-size:15px;font-weight:700;color:var(--mute);letter-spacing:.01em}
+.mhint{border:1.5px dashed var(--line);border-radius:18px;padding:16px 18px;color:var(--mute);font-size:14px}
+.mcard{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:14px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px 2px;box-shadow:0 2px 14px rgba(15,23,42,.04)}
+.mtile{position:relative;border:0;background:transparent;border-radius:18px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;color:var(--ink);font:inherit;
+  opacity:0;transform:translateY(10px) scale(.96);animation:mtin .42s cubic-bezier(.2,.8,.2,1.2) forwards;animation-delay:var(--d,0ms);transition:background .15s}
+.mtile:hover{background:color-mix(in srgb,var(--brand) 6%,transparent)}
+.mtile:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.mart{width:62px;height:62px;display:block;transition:transform .25s cubic-bezier(.2,.8,.2,1.4)}
+.mart svg{width:100%;height:100%;display:block;filter:drop-shadow(0 3px 3px rgba(15,23,42,.12))}
+.mtile:hover .mart{transform:translateY(-4px) rotate(-3deg) scale(1.06)}
+.mtile.press .mart,.mtile:active .mart{transform:scale(.88)}
+.mlab{font-size:13.5px;line-height:1.25;text-align:center;font-weight:500;max-width:120px}
+.mstar{position:absolute;top:6px;right:10px;font-size:17px;line-height:1;color:transparent;-webkit-text-stroke:1.3px #b8c0cf;cursor:pointer;padding:2px;transition:transform .2s}
+.mstar:hover{transform:scale(1.25)}
+.mstar.on{color:#f5b301;-webkit-text-stroke:0;animation:mstar .4s}
+.mprof{display:flex;align-items:center;gap:16px;padding:18px 20px;margin-top:22px}
+.av.big{width:58px;height:58px;font-size:22px;background:#1e2a44;color:#f2b84b}
+.mlist{display:block;padding:4px 0}
+.mlist button{width:100%;display:flex;align-items:center;gap:14px;padding:12px 16px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer;border-bottom:1px solid var(--line)}
+.mlist button:last-child{border-bottom:0}
+.mlist button:hover{background:color-mix(in srgb,var(--brand) 5%,transparent)}
+.mlist button>span:nth-child(2){flex:1;display:flex;flex-direction:column}
+.mlist small{color:var(--mute);font-size:13px;margin-top:2px}
+.mia{width:42px;height:42px;flex:none;border-radius:12px;background:color-mix(in srgb,var(--brand) 7%,transparent);display:grid;place-items:center}
+.mia svg{width:32px;height:32px}
+@keyframes mtin{to{opacity:1;transform:none}}
+@keyframes mstar{40%{transform:scale(1.5) rotate(15deg)}}
+@keyframes mpulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--bad) 20%,transparent)}}
+@media (max-width:640px){.mcard{grid-template-columns:repeat(4,1fr);padding:12px 4px;border-radius:20px}.mart{width:52px;height:52px}.mlab{font-size:12px}.mstar{right:4px;top:4px;font-size:15px}.mtile{padding:10px 2px 8px}}
+@media (max-width:380px){.mcard{grid-template-columns:repeat(3,1fr)}}
+@media (prefers-reduced-motion:reduce){.mtile{animation:none;opacity:1;transform:none}.mart,.mtile:hover .mart{transition:none;transform:none}}
