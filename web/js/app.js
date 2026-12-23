@@ -51,7 +51,7 @@ const AUTH_HASH = new URLSearchParams(location.hash.slice(1));
 const RECOVERY = AUTH_HASH.get('type') === 'recovery';
 const AUTH_ERR = AUTH_HASH.get('error_description');
 async function boot() {
-  $('#app').innerHTML = `<div class="boot"><div class="mark">MX</div><span class="spin dk"></span></div>`;
+  $('#app').innerHTML = `<div class="boot mxin">${mxLogo({ size: 120, word: 46, stack: true, live: true })}<span class="spin dk"></span></div>`;
   let signedIn = false;
   try { signedIn = await API.init(); } catch (e) { console.error(e); toast(errText(e), 'bad'); }
   API.subscribe(() => { if (VIEW === 'dashboard' && !$('#modal').innerHTML) render(); });
@@ -71,7 +71,7 @@ function afterSignIn() {
 }
 function renderSetPassword() {
   setBrand('#0f766e');
-  $('#app').innerHTML = `<div class="login">${heroHtml(null, 'Reset password')}<div class="form"><div class="tools">${toolsHtml()}</div><div class="box">
+  $('#app').innerHTML = `<div class="login">${heroHtml(null, 'Reset password')}<div class="form"><div class="tools">${toolsHtml()}</div><div class="box"><div class="lbrand mxin">${mxLogo({ size: 64, word: 34, live: true, hi: true })}</div>
    <h2 style="margin:0 0 4px">Set a new password</h2><div class="mute" style="margin-bottom:16px">For ${esc(API.authEmail || 'your account')}. Use at least 8 characters.</div>
    <label class="f">New password</label><input id="np1" type="password" autocomplete="new-password">
    <label class="f" style="margin-top:12px">Type it again</label><input id="np2" type="password" autocomplete="new-password">
@@ -108,11 +108,11 @@ let LOGIN = { ws: 't1', user: null, tab: 'staff', brand: null };
 const ROLE_TXT = { owner: 'Owner / Contractor', manager: 'Shop manager', salesman: 'Salesman', waiter: 'Waiter', housekeeping: 'Housekeeping', auditor: 'Auditor (read-only)', superadmin: 'MuneemX platform' };
 function heroHtml(b, subtitle) {
   return `<div class="hero">
-  <div class="row"><div class="mark">${esc(b ? b.logo : 'MX')}</div><div><div class="b" style="font-size:17px">${esc(b ? b.name : 'MuneemX')}</div><div class="small" style="color:#aab0bb">${esc(subtitle)}</div></div></div>
+  <div class="row">${b ? `<div class="mark">${esc(b.logo)}</div>` : mxMark(46, true)}<div><div class="b" style="font-size:17px">${esc(b ? b.name : 'MuneemX')}</div><div class="small" style="color:#aab0bb">${esc(subtitle)}</div></div></div>
   <h2>${b ? 'Every bottle scanned. Every rupee accounted.' : 'Run every liquor shop on one platform.'}</h2>
   <p>${b && b.tagline ? `<span>${esc(b.tagline)}.</span> ` : ''}<span>Scan-locked billing, live sales by the minute, stock, expenses and staff salary in one place.</span></p>
   <div class="feat"><div><b>Scan-locked sales</b>Only products matched in the database can be billed.</div><div><b>AI label scan</b>Photo of a bottle → matched to your catalog.</div><div><b>Live per-minute sales</b>Cash vs UPI, per shop, per salesman.</div><div><b>Tamper-evident bills</b>Each bill is chained to the previous one.</div></div>
-  <div style="margin-top:auto;padding-top:24px" class="small"><span style="color:#8c93a0">Powered by</span> <b>MuneemX</b></div></div>`;
+  <div style="margin-top:auto;padding-top:24px;display:flex;align-items:center" class="small"><span style="color:#8c93a0;margin-right:10px">Powered by</span>${mxLogo({ size: 30, word: 17, dark: true })}</div></div>`;
 }
 function renderLogin() { API.mode === 'demo' ? renderDemoLogin() : renderCloudLogin(); }
 
@@ -122,7 +122,7 @@ function renderDemoLogin() {
   const users = API.demoUsers(t && t.id);
   if (!users.find(u => u.id === LOGIN.user)) LOGIN.user = users[0].id;
   $('#app').innerHTML = `<div class="login">${heroHtml(t, t ? t.slug + '.muneemx.app' : 'admin.muneemx.app')}
-  <div class="form"><div class="tools">${toolsHtml()}</div><div class="box">
+  <div class="form"><div class="tools">${toolsHtml()}</div><div class="box"><div class="lbrand mxin">${mxLogo({ size: 64, word: 34, live: true, hi: true })}</div>
    <div class="demo-pill">${ic('cloud', 14)} Demo mode · data stays in this browser</div>
    <h2 style="margin:10px 0 4px">Sign in</h2><div class="mute" style="margin-bottom:18px">Every demo PIN is <b class="mono">1234</b></div>
    <label class="f">Workspace</label>
@@ -148,7 +148,7 @@ async function renderCloudLogin() {
   setBrand(b ? b.color : '#0f766e');
   const T = LOGIN.tab;
   $('#app').innerHTML = `<div class="login">${heroHtml(b, b ? b.slug + '.muneemx.app' : 'Liquor Retail OS')}
-  <div class="form"><div class="tools">${toolsHtml()}</div><div class="box">
+  <div class="form"><div class="tools">${toolsHtml()}</div><div class="box"><div class="lbrand mxin">${mxLogo({ size: 64, word: 34, live: true, hi: true })}</div>
    <div class="seg" style="width:100%;margin-bottom:18px"><button style="flex:1" class="${T === 'staff' ? 'on' : ''}" data-tab="staff">Staff PIN</button><button style="flex:1" class="${T === 'email' ? 'on' : ''}" data-tab="email">Owner / Admin</button><button style="flex:1" class="${T === 'signup' ? 'on' : ''}" data-tab="signup">New business</button></div>
    ${T === 'staff' ? `<h2 style="margin:0 0 4px">Counter sign-in</h2><div class="mute" style="margin-bottom:16px">Salesmen and managers sign in with their username and PIN.</div>
     <label class="f">Workspace code</label><input id="cws" value="${esc(slug)}" placeholder="e.g. royal-spirits" autocapitalize="off">
@@ -188,7 +188,7 @@ async function renderCloudLogin() {
 
 function renderOnboarding() {
   setBrand('#0f766e');
-  $('#app').innerHTML = `<div class="login">${heroHtml(null, 'Set up your workspace')}<div class="form"><div class="tools">${toolsHtml()}</div><div class="box" style="max-width:460px">
+  $('#app').innerHTML = `<div class="login">${heroHtml(null, 'Set up your workspace')}<div class="form"><div class="tools">${toolsHtml()}</div><div class="box" style="max-width:460px"><div class="lbrand mxin">${mxLogo({ size: 64, word: 34, live: true, hi: true })}</div>
    <h2 style="margin:0 0 4px">Set up your business</h2><div class="mute" style="margin-bottom:16px">Signed in as ${esc(S.me.email || S.me.name)}. This creates your branded workspace, first shop and owner profile.</div>
    <div class="grid g2"><div><label class="f">Business name</label><input id="on" placeholder="Maa Durga Wines"></div><div><label class="f">Workspace code</label><input id="osl" placeholder="maa-durga-wines" class="mono"></div>
    <div><label class="f">City</label><input id="oc"></div><div><label class="f">Type</label><select id="ot"><option>Individual shop</option><option>Contractor</option><option>Bar / wholesale</option></select></div>
@@ -225,12 +225,12 @@ function render() {
   $('#app').innerHTML = `${SES.imp ? `<div class="imp">${ic('shield', 16)} Platform admin viewing <b>${esc(t.name)}</b> as owner${API.mode === 'cloud' ? ' (read-only)' : ''}. Actions are logged. <span class="sp"></span><button class="btn sm" id="impx">Exit workspace</button></div>` : ''}
   ${API.mode === 'demo' ? `<div class="demo-bar">${ic('cloud', 14)} <span>Demo mode — sample data in this browser. Connect Supabase to go live.</span></div>` : ''}
   <div class="shell ${bar ? 'hasbar' : ''}"><div class="scrim" id="scrim"></div><aside class="side" id="side">
-   <div class="logo"><div class="mark">${esc(t ? t.logo : 'MX')}</div><div class="sp"><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div><button class="dclose" id="dclose" aria-label="Close menu">${ic('x', 20)}</button></div>
+   <div class="logo">${t ? `<div class="mark">${esc(t.logo)}</div>` : mxMark(38, true)}<div class="sp"><div class="n">${esc(t ? t.name : 'MuneemX')}</div><div class="t">${esc(t ? t.slug + '.muneemx.app' : 'Platform console')}</div></div><button class="dclose" id="dclose" aria-label="Close menu">${ic('x', 20)}</button></div>
    <div class="duser"><span class="av">${ini(me().name)}</span><div class="sp"><div class="n">${esc(me().name)}</div><div class="t">${role()}${t && posShop() ? ' · ' + esc(shopById(posShop()).name) : ''}</div></div></div>
    <nav class="nav">${nav.map(n => `<a href="#${n.k}" data-k="${n.k}" class="${n.k === VIEW ? 'on' : ''}">${ic(n.i)}<span>${n.t}</span>${n.k === 'aimanager' && aiAlertCount() ? `<b class="nbadge">${aiAlertCount()}</b>` : ''}</a>`).join('')}
     ${canChangePw() ? `<a data-k="__pw" href="#">${ic('lock')}<span>Change password</span></a>` : ''}<a data-k="__out" href="#">${ic('out')}<span>Sign out</span></a></nav>
    <div class="dtools"><button id="dlang">${ic('globe', 16)}<span>${LANG.cur === 'hi' ? 'English' : 'हिन्दी'}</span></button><button id="dtheme">${ic(isDark() ? 'sun' : 'moon', 16)}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button></div>
-   <div class="foot">Powered by MuneemX</div>
+   <div class="foot mxfoot"><span>Powered by</span>${mxLogo({ size: 22, word: 13, tag: false, dark: true })}</div>
   </aside><main>
    <div class="top"><button class="burger" id="burger" aria-label="Open menu">${ic('menu', 22)}</button><h1>${title}</h1><span class="sp"></span>
     ${shopPick}${live}

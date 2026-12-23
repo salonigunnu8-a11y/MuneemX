@@ -529,3 +529,48 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--l
 .ntit{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:14px;border-left:5px solid var(--c)}
 .ntit.un{background:color-mix(in srgb,var(--c) 7%,var(--card))}
 .ntit.un b::after{content:' •';color:var(--bad)}
+/* ===== MuneemX 3D logo (brand.js) ===== */
+.mxm{position:relative;display:inline-block;flex:none;vertical-align:middle}
+.mxm span,.mxm i,.mxm b{display:block;position:absolute}
+.mxs{left:0;top:0;width:240px;height:240px;transform-origin:0 0;perspective:900px}
+.mxfl{left:24px;top:258px;width:192px;height:26px;border-radius:50%;background:radial-gradient(closest-side,rgba(30,10,70,.4),rgba(30,10,70,0))}
+[data-theme=dark] .mxfl,.mxl.dk .mxfl{background:radial-gradient(closest-side,rgba(0,0,0,.6),rgba(0,0,0,0))}
+.mxb{inset:0;transform-style:preserve-3d;transform:rotateX(14deg) rotateY(-16deg)}
+.mxb>i{inset:0;border-radius:56px}
+.mxf{inset:0;border-radius:56px;overflow:hidden;background:linear-gradient(150deg,#a78bfa 0%,#7c3aed 46%,#5b21b6 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.38),inset 0 -10px 22px rgba(20,4,60,.35);transform:translateZ(1px)}
+.mxhl{left:22px;right:22px;top:16px;height:70px;border-radius:40px 40px 60px 60px;background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,0))}
+.mxsh{top:-60px;left:0;width:46px;height:360px;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.42),rgba(255,255,255,0));transform:translateX(-200px) rotate(22deg)}
+.mxM{inset:0;transform:translateZ(14px);filter:drop-shadow(0 7px 0 rgba(46,16,101,.75)) drop-shadow(0 12px 10px rgba(20,4,50,.35))}
+.mxM svg,.mxcf svg{width:100%;height:100%;display:block}
+.mxc{left:164px;top:-26px;width:92px;height:92px;transform-style:preserve-3d;transform:translateZ(52px)}
+.mxc>i{inset:0;border-radius:50%}
+.mxcf{inset:0;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff4c2 0%,#fcd34d 32%,#f59e0b 68%,#b45309 100%);box-shadow:inset 0 0 0 5px #fbbf24,inset 0 0 0 7px rgba(120,53,15,.35)}
+.mxcf.bk{transform:translateZ(-9px) rotateY(180deg)}
+@keyframes mxrock{0%,100%{transform:rotateX(16deg) rotateY(-24deg)}50%{transform:rotateX(6deg) rotateY(22deg)}}
+@keyframes mxsheen{from{transform:translateX(-200px) rotate(22deg)}to{transform:translateX(420px) rotate(22deg)}}
+@keyframes mxcoin{0%,100%{transform:translateZ(52px) translateY(0) rotateY(0)}50%{transform:translateZ(52px) translateY(-10px) rotateY(180deg)}}
+@keyframes mxfloor{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.86)}}
+.mxm.live .mxb{animation:mxrock 7s ease-in-out infinite}
+.mxm.live .mxsh{animation:mxsheen 3.8s ease-in-out infinite}
+.mxm.live .mxc{animation:mxcoin 4.6s ease-in-out infinite}
+.mxm.live .mxfl{animation:mxfloor 7s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.mxm.live .mxb,.mxm.live .mxsh,.mxm.live .mxc,.mxm.live .mxfl{animation:none}}
+/* wordmark — light theme colours by default, dark theme (or .dk on dark panels) swaps them */
+.mxl{display:inline-flex;align-items:center;gap:.6em;--mxi:#1e1033;--mxd1:#c4b5fd;--mxd2:#a78bfa;--mxx:#f59e0b;--mxx1:#d97706;--mxx2:#92400e;--mxt:#6d28d9;--mxh:#4b4560}
+[data-theme=dark] .mxl,.mxl.dk{--mxi:#fff;--mxd1:#ddd6fe;--mxd2:#7c3aed;--mxx:#fbbf24;--mxx1:#d97706;--mxx2:#92400e;--mxt:#c4b5fd;--mxh:#cfc8e6}
+.mxl.st{flex-direction:column;gap:.2em;text-align:center}
+.mxtx{display:flex;flex-direction:column;gap:.18em;min-width:0}
+.mxl.st .mxtx{align-items:center}
+.mxw{font-weight:800;line-height:1;letter-spacing:-.035em;color:var(--mxi);text-shadow:0 .025em 0 var(--mxd1),0 .05em 0 var(--mxd2),0 .14em .22em rgba(20,6,50,.25);white-space:nowrap}
+.mxw b{color:var(--mxx);font-weight:800;text-shadow:0 .025em 0 var(--mxx1),0 .05em 0 var(--mxx2),0 .14em .22em rgba(20,6,50,.25)}
+.mxt{font-weight:700;letter-spacing:.28em;text-transform:uppercase;color:var(--mxt);white-space:nowrap}
+.mxhi{font-family:'Noto Sans Devanagari',sans-serif;font-weight:600;color:var(--mxh);line-height:1.2}
+@keyframes mxup{from{transform:translateY(16px);opacity:0}}
+.mxin .mxtx{animation:mxup .8s cubic-bezier(.2,.8,.2,1) .1s both}
+@media (prefers-reduced-motion:reduce){.mxin .mxtx{animation:none}}
+/* placements */
+.boot .mxl{font-size:16px}
+.lbrand{display:flex;justify-content:center;margin:0 0 18px}
+.side .foot.mxfoot{display:flex;align-items:center;gap:8px;color:#8c93a0}
+.mfoot{display:flex;justify-content:center;padding:26px 0 10px;opacity:.95}
+@media (max-width:760px){.lbrand{margin-top:34px}}

@@ -151,7 +151,7 @@ VIEWS.menu = function () {
     <button data-mx="theme"><span class="mia">${art('theme')}</span><span><b>${t('Theme')}</b><small>${isDark() ? t('Dark mode') : t('Light mode')}</small></span>${ic('chev', 18)}</button>
     ${canChangePw() ? `<button data-mx="pw"><span class="mia">${art('lock')}</span><span><b>${t('Change password')}</b><small>${t('Keep your login safe')}</small></span>${ic('chev', 18)}</button>` : ''}
     <button data-mx="out"><span class="mia">${art('out')}</span><span><b>${t('Sign out')}</b><small>${t('Log out of this device')}</small></span>${ic('chev', 18)}</button>
-   </div><div style="height:30px"></div></div>`}</div>`;
+   </div><div style="height:30px"></div></div>`}<div class="mfoot">${mxLogo({ size: 40, word: 22, hi: true })}</div></div>`;
   const qi = $('#mq'); qi.oninput = e => { SUB.mq = e.target.value; const p = e.target.selectionStart; VIEWS.menu(); const j = $('#mq'); j.focus(); j.setSelectionRange(p, p); };
   $$('[data-mt]').forEach(b => b.onclick = e => { if (e.target.closest('[data-mstar]')) return; const T = byId(b.dataset.mt); b.classList.add('press'); setTimeout(() => openTile(T), 120); });
   $$('[data-mstar]').forEach(s => s.onclick = e => { e.stopPropagation(); const id = s.dataset.mstar, L = favs(), i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else L.push(id); lsSet(favKey(), L); toast(i >= 0 ? t('Removed from favourites') : t('Pinned to favourites'), 'ok'); VIEWS.menu(); });
