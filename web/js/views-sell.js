@@ -25,7 +25,7 @@ VIEWS.dashboard = function () {
   const aial = has('ai') ? aiAlerts(ids) : [];
   $('#view').innerHTML = `${aial.length ? `<div class="flash bad" style="margin:0 0 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${ic('alert', 16)} <span><b>${t('AI Manager')}:</b> ${aial.length} ${t(aial.length === 1 ? 'product is' : 'products are')} ${t('below 20% of demand')} — ${esc(aial.slice(0, 3).map(r => pname(r.p) + ' ' + r.p.pack).join(', '))}${aial.length > 3 ? '…' : ''}</span><span class="sp"></span><button class="btn sm" id="dbaim">${t('See purchase plan')} →</button></div>` : ''}
   <div class="grid g4">
-   <div class="card kpi"><div class="l">Sales today</div><div class="v">${inr(rev)}</div><div class="s"><span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}%</span> vs same time yesterday</div></div>
+   <div class="card kpi dk dks" id="dksale">${dashSales(ids, SUB.dsale || 'today')}</div>
    <div class="card kpi dk" id="dkbot">${dashBottles(td, rev)}</div>
    <div class="card kpi dk" id="dkpay">${dashPay(td, SUB.dpay || 'all')}</div>
    <div class="card kpi"><div class="l">Gross margin − expenses</div><div class="v">${inr(gp - ex)}</div><div class="s">Margin ${inr(gp)} · expenses ${inr(ex)}</div></div>
@@ -52,6 +52,7 @@ VIEWS.dashboard = function () {
    <div class="card"><h3>Reorder alerts<span class="sp"></span><a class="small" style="cursor:pointer;color:var(--brand)" id="goinv">Inventory →</a></h3>${low.length ? `<div class="tbl" style="max-height:300px;border:0"><table>${low.slice(0, 14).map(l => `<tr><td><div class="b small">${esc(pname(l.p))}</div><div class="small mute">${ppack(l.p)}${multi ? ' · ' + esc(shopById(l.id).name) : ''}</div></td><td class="r"><span class="badge ${l.q <= 0 ? 'bad' : 'warn'}">${l.q <= 0 ? 'Out' : l.q + ' left'}</span></td></tr>`).join('')}</table></div>` : '<div class="empty">All stocked up</div>'}</div>
   </div>`;
   $('#goinv').onclick = () => go('inventory');
+  const wireSale = () => $$('[data-dsale]').forEach(b => b.onclick = () => { SUB.dsale = b.dataset.dsale; $('#dksale').innerHTML = dashSales(ids, SUB.dsale); wireSale(); }); wireSale();
   const wirePay = () => $$('[data-dpay]').forEach(b => b.onclick = () => { SUB.dpay = b.dataset.dpay; $('#dkpay').innerHTML = dashPay(td, SUB.dpay); wirePay(); }); wirePay();
   if ($('#dbaim')) $('#dbaim').onclick = () => go('aimanager');
   $('#goud').onclick = () => go('credit');
@@ -629,8 +630,30 @@ function dashPay(td, tab) {
   const L = tab === 'rush' ? td.filter(s => s.upiRef === 'RUSH') : td;
   const v = { cash: sum(L, s => s.cash), upi: sum(L, s => s.upi), card: sum(L, s => s.card || 0), udhar: sum(L, s => s.credit || 0) };
   const tot = sum(L, s => s.total), dig = tot ? Math.round((v.upi + v.card) / tot * 100) : 0, nRush = td.filter(s => s.upiRef === 'RUSH').length;
-  const rows = [['cash', 'Cash', 'cash', '#22a06b'], ['upi', 'UPI', 'qr', '#3d52c4'], ['card', 'Card', 'wallet', '#e6782a'], ['udhar', 'Udhar', 'book', '#d6453b']].filter(([k]) => k !== 'card' || v.card);
+  const rows = [['cash', 'Cash', 'cash', '#22a06b'], ['upi', 'UPI', 'qr', '#3d52c4'], ['card', 'Card', 'wallet', '#e6782a'], ['udhar', 'Udhar', 'book', '#d6453b']];
   return `<div class="l row" style="gap:6px">${t('Payments')}<span class="sp"></span><span class="dktabs"><button data-dpay="all" class="${tab !== 'rush' ? 'on' : ''}">${t('All')}</button><button data-dpay="rush" class="${tab === 'rush' ? 'on' : ''}">⚡ ${t('Rush')}${nRush ? ' · ' + nRush : ''}</button></span></div>
-   <div class="row" style="gap:12px;align-items:center;margin-top:6px">${donut(rows.map(([k, , , c]) => ({ v: v[k], c })))}<div class="dkpay">${rows.map(([k, l, a, c], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl"><i style="background:${c}"></i>${t(l)}</span><b style="${k === 'udhar' && v[k] ? 'color:var(--bad)' : ''}">${inr(v[k])}</b></div>`).join('')}</div></div>
+   <div class="dkpw">${donut(rows.map(([k, , , c]) => ({ v: v[k], c })))}<div class="dkpay">${rows.map(([k, l, a, c], i) => `<div class="dkrow" style="--i:${i}"><span class="dkic">${DASH_ART(a)}</span><span class="dkl"><i style="background:${c}"></i>${t(l)}</span><b style="${k === 'udhar' && v[k] ? 'color:var(--bad)' : ''}">${inr(v[k])}</b></div>`).join('')}</div></div>
    <div class="s">${tab === 'rush' ? `⚡ ${L.length} ${t('rush bills')} · ${inr(tot)}` : `${dig}% ${t('digital')} · ${t('Total')} ${inr(tot)}`}</div>`;
+}
+
+/* ---------- Sales card: today / yesterday / this week / this month ---------- */
+function dashSales(ids, tab) {
+  const now = Date.now(), t0 = sod(now), d = new Date(t0), dow = (d.getDay() + 6) % 7, w0 = t0 - dow * DAY;
+  const m0 = sod(new Date(d.getFullYear(), d.getMonth(), 1, 12).getTime());
+  const pm0 = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12).getTime(), pm0s = sod(pm0);
+  const loaded = Math.min(...S.sales.map(x => x.ts), now);
+  const R = { today: [t0, now, t0 - DAY, now - DAY, 'vs same time yesterday'], yday: [t0 - DAY, t0, t0 - 2 * DAY, t0 - DAY, 'vs the day before'],
+    week: [w0, now, w0 - 7 * DAY, now - 7 * DAY, 'vs last week, same days'], month: [m0, now, pm0s, pm0s + (now - m0), 'vs last month, same days'] }[tab];
+  const L = liveSales(ids, R[0], R[1]), P = R[2] >= loaded - DAY ? liveSales(ids, R[2], R[3]) : null;
+  const v = sum(L, x => x.total), pv = P ? sum(P, x => x.total) : null, ch = pv ? (v - pv) / pv * 100 : null, bt = sum(L, units);
+  const days = tab === 'week' || tab === 'month' ? Math.max(1, Math.round((t0 - R[0]) / DAY) + 1) : 0;
+  const per = []; for (let i = 0; i < days; i++) { const a = R[0] + i * DAY; per.push(sum(liveSales(ids, a, a + DAY), x => x.total)); }
+  const mx = Math.max(1, ...per);
+  const tabs = [['today', 'Today', 'gauge'], ['yday', 'Yesterday', 'calendar'], ['week', 'Week', 'chart'], ['month', 'Month', 'pie']];
+  return `<div class="dkst">${tabs.map(([k, l, a]) => `<button data-dsale="${k}" class="${tab === k ? 'on' : ''}"><span class="dkic">${DASH_ART(a)}</span>${t(l)}</button>`).join('')}</div>
+   <div class="l" style="margin-top:10px">${t({ today: 'Sales today', yday: 'Sales yesterday', week: 'Sales this week', month: 'Sales this month' }[tab])}</div>
+   <div class="v dkv">${inr(v)}</div>
+   <div class="s">${ch == null ? `<span class="mute">${pv === 0 ? t('no sales in the period before') : t('not enough history to compare')}</span>` : `<span class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%</span> ${t(R[4])}`}</div>
+   <div class="dkrows">${[['receipt', 'Bills', L.length], ['bottle', 'Bottles', bt], ['coins', 'Avg bill', inr(L.length ? v / L.length : 0)], ...(days ? [['calendar', 'Per day', inr(v / days)]] : [])].map(([a, l, x], i) => `<div class="dkrow" style="--i:${i};grid-template-columns:24px 1fr auto"><span class="dkic">${DASH_ART(a)}</span><span class="dkl">${t(l)}</span><b>${x}</b></div>`).join('')}</div>
+   ${days > 1 ? `<div class="dkspark">${per.map((x, i) => `<span title="${inr(x)}" style="height:${Math.max(4, x / mx * 100)}%;animation-delay:${i * 25}ms"></span>`).join('')}</div>` : ''}`;
 }
