@@ -78,6 +78,7 @@ VIEWS.pos = function () {
   if (!shopId) { $('#view').innerHTML = `<div class="card empty"><p>Choose the shop counter you're billing from.</p><button class="btn p" id="pk">Pick shop</button></div>`; $('#pk').onclick = pickShopModal; pickShopModal(); return; }
   const OB = openBills(shopId); OB.i = Math.max(0, Math.min(OB.i, OB.list.length - 1)); CART = OB.list[OB.i]; syncOpen(shopId);
   if (CART.mode === 'Credit' && !has('udhar')) CART.mode = 'Cash';
+  if (RUSH.armed) { if (RUSH.cartId === CART.id && CART.lines.length) rushHold(); else rushStop(); }
   const P = pol(), mine = liveSales([shopId], sod(Date.now())).filter(s => sellerOf(s) === (S.me && S.me.id));
   // quick scan: only products that are in stock at this counter, best sellers (last 7 days) first
   const sold = {}; S.sales.filter(x => x.shopId === shopId && x.status !== 'void' && x.ts > Date.now() - 7 * DAY).forEach(x => x.items.forEach(i => sold[i.pid] = (sold[i.pid] || 0) + i.qty));
@@ -86,7 +87,7 @@ VIEWS.pos = function () {
   $('#view').innerHTML = `<div class="pos">
   <div class="grid">
    <div class="card">
-    <h3>${ic('scan', 18)} Scan product<span class="sp"></span>${P.requireScan ? `<span class="badge ok">${ic('lock', 12)} Scan-lock on</span>` : '<span class="badge warn">Scan-lock off</span>'}</h3>
+    <h3>${ic('scan', 18)} Scan product<span class="sp"></span>${rushChip(shopId)}${P.requireScan ? `<span class="badge ok">${ic('lock', 12)} Scan-lock on</span>` : '<span class="badge warn">Scan-lock off</span>'}</h3>
     <div class="scan"><input id="scanin" placeholder="Scan barcode or type code ⏎" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn p" id="camlive" title="Live camera scanner">${ic('cam')} Camera</button><button class="btn" id="camb" title="Photo of barcode">Photo</button></div>
     <div id="flash"></div>
    </div>
@@ -107,7 +108,8 @@ VIEWS.pos = function () {
   </div></div>`;
   startBillClock();
   const si = $('#scanin'); si.focus();
-  si.onkeydown = e => { if (e.key === 'Enter' || e.key === 'NumpadEnter' || (e.key === 'Tab' && si.value.trim())) { e.preventDefault(); posScan(si.value); si.value = ''; } };
+  si.onkeydown = e => { if (e.key === 'Enter' || e.key === 'NumpadEnter' || (e.key === 'Tab' && si.value.trim())) { e.preventDefault(); if (!si.value.trim() && RUSH.armed) { rushCommit(); return; } posScan(si.value); si.value = ''; } };
+  if ($('#rushchip')) $('#rushchip').onclick = () => { const on = !rushActive(shopId); lsSet('mx_rush_' + shopId, { on, day: dk(Date.now()), at: Date.now() }); toast(on ? t('Rush mode on — bills lock by themselves') : t('Rush mode off'), on ? 'ok' : 'info'); VIEWS.pos(); };
   autoSubmitBox(si, posScan);
   SCAN_HANDLER = code => posScan(code);
   $('#camlive').onclick = () => openCamera(code => posScan(code));
@@ -139,13 +141,13 @@ function posScan(code) {
     const b = $('#linkit'); if (b) b.onclick = () => linkBarcodeModal(code, (p, u) => { addToCart(p, 'scan', u); const si = $('#scanin'); if (si) si.focus(); });
     API.audit('Unknown barcode scanned', code).catch(() => { }); return;
   }
-  addToCart(hit.p, 'scan', hit.units);
+  if (addToCart(hit.p, 'scan', hit.units)) rushArm();
 }
 function addToCart(p, m, n = 1) {
   const P = pol(), stock = stockOf(CART.shopId, p.id), inCart = sum(CART.lines.filter(l => l.pid === p.id), l => l.qty);
-  if (P.stockLock && inCart + n > stock) { beep(false); flash(`Stock lock — only ${stock} of ${esc(pname(p))} ${p.pack} in stock at this shop.`, 'bad'); return; }
+  if (P.stockLock && inCart + n > stock) { beep(false); flash(`Stock lock — only ${stock} of ${esc(pname(p))} ${p.pack} in stock at this shop.`, 'bad'); rushHold(); return false; }
   const l = CART.lines.find(l => l.pid === p.id && l.m === m); if (l) l.qty += n; else CART.lines.unshift({ pid: p.id, qty: n, price: p.mrp, cost: p.cost, m });
-  beep(true); if (m === 'scan') flash(`✓ ${esc(pname(p))} · ${ppack(p)}${n > 1 ? ' × ' + n + ' (' + t('carton') + ')' : ''} · ${inr(p.mrp * n)}`, 'ok'); renderCart();
+  beep(true); if (m === 'scan') flash(`✓ ${esc(pname(p))} · ${ppack(p)}${n > 1 ? ' × ' + n + ' (' + t('carton') + ')' : ''} · ${inr(p.mrp * n)}`, 'ok'); renderCart(); return true;
 }
 // live date & time on the bill
 const clockText = () => new Date().toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
@@ -242,15 +244,10 @@ function renderCart() {
     const sh = shopById(CART.shopId); const amt = CART.mode === 'Split' ? K.net - K.splitCash : K.net;
     try { new QRCode($('#qr'), { text: `upi://pay?pa=${encodeURIComponent(sh.upi)}&pn=${encodeURIComponent(tenant().name + ' ' + sh.name)}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Bill ' + sh.code + '-' + String(sh.seq + 1).padStart(5, '0'))}`, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M }); } catch (e) { }
   }
-  $('#pay').onclick = async () => {
-    const k = cartCalc(); if (!k.ready) return;
-    if (CART.mode === 'Split' && (k.splitCash <= 0 || k.splitCash >= k.net)) { flash('For split, enter a cash part between ₹1 and the bill total.', 'bad'); return; }
-    const pay = { mode: CART.mode, cash: CART.mode === 'Split' ? k.splitCash : 0, upiRef: CART.upiRef, discount: k.disc, custName: k.name, custPhone: k.phone, sp: CART.sp || null };
-    const sale = await run(() => API.lockSale(CART.shopId, CART.lines.map(l => ({ pid: l.pid, qty: l.qty, m: l.m })), pay, CART.approval), $('#pay'));
-    if (!sale) return;
-    closeBill(CART);
-    showReceipt(sale, true);
-  };
+  $('#pay').onclick = () => lockCart(false);
+  // rush mode: the countdown bar on top of the bill; touching anything else in the bill pauses it
+  if (RUSH.armed && RUSH.cartId === CART.id) rushBar();
+  const cc = $('#cart'); if (cc && !cc._rushHook) { cc._rushHook = 1; cc.addEventListener('pointerdown', e => { if (RUSH.armed && !e.target.closest('#rushbar')) rushHold(); }, true); cc.addEventListener('input', e => { if (RUSH.armed && !e.target.closest('#rushbar')) rushHold(); }, true); }
 }
 
 /* ---------- receipts, WhatsApp & voids ---------- */
@@ -433,7 +430,7 @@ function onOpenBillEvent(row, goneId) {
 setInterval(() => { if (typeof VIEW !== 'undefined' && VIEW === 'pos' && CART && !document.hidden) syncOpen(CART.shopId); }, 20000);
 const billTotal = c => { try { return cartCalc(c).net; } catch (e) { return 0; } };
 const billName = (c, i) => `${t('Bill')} ${c.no || (obLive() ? '' : i + 1)}`.trim();
-function switchBill(i) { const OB = openBills(CART.shopId); if (i < 0 || i >= OB.list.length) return; OB.i = i; CART = OB.list[i]; saveOpen(); renderCart(); const si = $('#scanin'); if (si) si.focus(); }
+function switchBill(i) { if (RUSH.armed) rushStop(); const OB = openBills(CART.shopId); if (i < 0 || i >= OB.list.length) return; OB.i = i; CART = OB.list[i]; saveOpen(); renderCart(); const si = $('#scanin'); if (si) si.focus(); }
 function newBill() {
   const OB = openBills(CART.shopId);
   const empty = OB.list.findIndex(c => !c.lines.length); if (empty >= 0 && empty !== OB.i) return switchBill(empty);
@@ -540,3 +537,62 @@ function qtyKey(d) {
     held = { k: e.key, t: setTimeout(() => { const k = held.k; held = null; posKey(+k); }, 120) };
   }, true);
 })();
+
+/* ---------- lock the current bill (Confirm button, or rush mode by itself) ---------- */
+async function lockCart(rush) {
+  const k = cartCalc(); if (!k.ready) { if (rush) { rushHold(); flash(esc(t(k.why)), 'bad'); } return null; }
+  if (CART.mode === 'Split' && (k.splitCash <= 0 || k.splitCash >= k.net)) { flash('For split, enter a cash part between ₹1 and the bill total.', 'bad'); rushHold(); return null; }
+  const pay = { mode: CART.mode, cash: CART.mode === 'Split' ? k.splitCash : 0, upiRef: CART.upiRef || (rush ? 'RUSH' : ''), discount: k.disc, custName: k.name, custPhone: k.phone, sp: CART.sp || null };
+  const C = CART, sale = await run(() => API.lockSale(C.shopId, C.lines.map(l => ({ pid: l.pid, qty: l.qty, m: l.m })), pay, C.approval), rush ? null : $('#pay'));
+  if (!sale) { rushHold(); return null; }
+  closeBill(C);
+  if (rush) {
+    RUSH.last = sale; beep(true);
+    if (VIEW === 'pos') { renderCart(); flash(`⚡ ${t('Bill locked')} <b>${esc(sale.billNo || '')}</b> · ${inr(sale.total)} · ${t(sale.mode === 'UPI' ? 'UPI' : 'Cash')} <button class="btn sm" id="rushrc" style="margin-left:6px">${t('Receipt')}</button>`, 'ok'); const b = $('#rushrc'); if (b) b.onclick = () => showReceipt(sale, false); const si = $('#scanin'); if (si) si.focus(); }
+  } else showReceipt(sale, true);
+  return sale;
+}
+
+/* ---------- rush mode (peak hours): scan only, the bill locks by itself ---------- */
+const RUSH = { armed: false, end: 0, cartId: null, timer: null, tick: null, held: false, last: null };
+function rushWindow() { const P = pol(); if (!P.rushOn) return false; const hm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }), a = P.rushFrom || '18:00', b = P.rushTo || '20:30'; return a <= b ? hm >= a && hm < b : hm >= a || hm < b; }
+function rushActive(shopId) {
+  if (!pol().rushOn) return false;
+  const o = lsGet('mx_rush_' + (shopId || (CART && CART.shopId)), null);
+  if (o && o.day === dk(Date.now())) return !!o.on;   // switched on/off by hand today on this counter
+  return rushWindow();
+}
+function rushChip(shopId) {
+  if (!pol().rushOn) return '';
+  const on = rushActive(shopId), P = pol();
+  return `<button class="rushchip ${on ? 'on' : ''}" id="rushchip" title="${t('Rush mode')} ${esc(P.rushFrom)}–${esc(P.rushTo)}">⚡ ${t('Rush')} ${on ? t('ON') : t('OFF')}</button> `;
+}
+function rushArm() {
+  if (!CART || !rushActive(CART.shopId)) return;
+  if (!['Cash', 'UPI'].includes(CART.mode) || CART.mode === 'Credit') CART.mode = pol().rushMode || 'Cash';
+  if (CART.mode === 'UPI') CART.upiOk = true;
+  clearTimeout(RUSH.timer); clearInterval(RUSH.tick);
+  Object.assign(RUSH, { armed: true, held: false, cartId: CART.id, end: Date.now() + (+pol().rushSecs || 5) * 1000 });
+  RUSH.timer = setTimeout(() => { if (RUSH.armed && !RUSH.held && VIEW === 'pos' && CART && CART.id === RUSH.cartId) rushCommit(); }, RUSH.end - Date.now());
+  RUSH.tick = setInterval(rushPaint, 150); rushBar();
+}
+function rushHold() { if (!RUSH.armed) return; clearTimeout(RUSH.timer); clearInterval(RUSH.tick); RUSH.held = true; rushPaint(); }
+function rushStop() { clearTimeout(RUSH.timer); clearInterval(RUSH.tick); Object.assign(RUSH, { armed: false, held: false, cartId: null }); const b = $('#rushbar'); if (b) b.remove(); }
+async function rushCommit() { if (!CART || !CART.lines.length) { rushStop(); return; } clearTimeout(RUSH.timer); clearInterval(RUSH.tick); RUSH.armed = false; const s = await lockCart(true); if (!s) { RUSH.armed = true; RUSH.held = true; rushBar(); } else rushStop(); }
+function rushBar() {
+  const c = $('#cart'); if (!c || !CART || !CART.lines.length) return;
+  let b = $('#rushbar'); if (!b) { b = document.createElement('div'); b.id = 'rushbar'; c.prepend(b); }
+  b.innerHTML = `<div class="rtop"><b id="rtxt"></b><span class="sp"></span><span class="rnet">${inr(cartCalc().net)}</span></div><div class="rprog"><span id="rprog"></span></div>
+   <div class="rbtns"><button data-rm="Cash" class="${CART.mode === 'Cash' ? 'on' : ''}">💵 ${t('Cash')}</button><button data-rm="UPI" class="${CART.mode === 'UPI' ? 'on' : ''}">📱 ${t('UPI received')}</button><button id="rhold">${RUSH.held ? '▶ ' + t('Resume') : '⏸ ' + t('Hold')}</button><button id="rnow" class="go">✓ ${t('Lock now')}</button></div>`;
+  $$('#rushbar [data-rm]').forEach(x => x.onclick = () => { CART.mode = x.dataset.rm; CART.upiOk = CART.mode === 'UPI'; saveOpen(); renderCart(); if (!RUSH.held) rushArm(); });
+  $('#rhold').onclick = () => { if (RUSH.held) rushArm(); else rushHold(); rushBar(); };
+  $('#rnow').onclick = () => rushCommit();
+  rushPaint();
+}
+function rushPaint() {
+  const tx = $('#rtxt'), pg = $('#rprog'); if (!tx) return;
+  const secs = +pol().rushSecs || 5, left = Math.max(0, RUSH.end - Date.now());
+  if (RUSH.held) { tx.textContent = '⏸ ' + t('Paused — press Resume or Lock now'); pg.style.width = '100%'; pg.parentNode.classList.add('held'); return; }
+  pg.parentNode.classList.remove('held');
+  tx.textContent = `⚡ ${t('Locks in')} ${Math.ceil(left / 1000)}s · ${CART.mode === 'UPI' ? 'UPI' : t('Cash')}`; pg.style.width = (left / (secs * 1000) * 100) + '%';
+}

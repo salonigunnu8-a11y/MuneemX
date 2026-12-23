@@ -25,7 +25,7 @@ const isLiquor = p => !OTHER_CATS.includes(p && p.category);
 // product types for enrolling: liquor with a printed barcode, desi / no-barcode liquor (manual code), other items
 const PTYPES = [['liquor', 'Liquor (has barcode)'], ['desi', 'Desi / no barcode'], ['other', 'Water, soda, snacks']];
 const ECATS = ['Rent', 'Electricity', 'Salary', 'Transport', 'Tea & snacks', 'Maintenance', 'Security', 'Licence & fees', 'Breakage', 'Police/Local', 'Other'];
-const DEF_POL = { requireScan: true, override: true, mrpLock: true, stockLock: true, ageCheck: false, ageLimit: 21 };
+const DEF_POL = { requireScan: true, override: true, mrpLock: true, stockLock: true, ageCheck: false, ageLimit: 21, rushOn: true, rushFrom: '18:00', rushTo: '20:30', rushSecs: 5, rushMode: 'Cash' };
 const PLANS = [
   { k: 'Starter', p: 799, u: 'per shop / month', f: ['1 shop, up to 3 logins', 'Scan-locked billing, Cash + UPI', 'Stock, expenses, day close', 'Daily WhatsApp summary'] },
   { k: 'Pro', p: 1499, u: 'per shop / month', f: ['Everything in Starter', 'AI label scan & enrollment', 'Staff salary & commission', 'Live per-minute dashboard'] },

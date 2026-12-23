@@ -544,6 +544,10 @@ VIEWS.settings = function () {
    ${sw('override', 'Allow manager override', 'Manual add with manager PIN; flagged on the bill')}
    ${sw('mrpLock', 'Lock price at MRP', 'Salesmen cannot change prices')}
    ${sw('stockLock', 'Block sale beyond stock', 'Prevents billing bottles the system says you don\'t have')}
+   ${sw('rushOn', '⚡ ' + 'Rush mode (peak hours)', 'Scan only — the bill locks by itself a few seconds after the last scan, no payment buttons to press')}
+   <div class="grid g4" style="margin-top:6px"><div><label class="f">From</label><input id="rfrom" type="time" value="${esc(P.rushFrom || '18:00')}"></div><div><label class="f">To</label><input id="rto" type="time" value="${esc(P.rushTo || '20:30')}"></div>
+    <div><label class="f">Lock after (seconds)</label><select id="rsecs">${[3, 4, 5, 6, 8, 10].map(x => `<option ${+P.rushSecs === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div><label class="f">Paid by (default)</label><select id="rmode">${['Cash', 'UPI'].map(x => `<option value="${x}" ${P.rushMode === x ? 'selected' : ''}>${x === 'Cash' ? 'Cash' : 'UPI'}</option>`).join('')}</select></div></div>
+   <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" id="rsave">Save rush timing</button></div>
   <div class="card"><h3>Shops & UPI</h3><div class="tbl" style="border:0"><table><tr><th>Main store</th><th>Shop</th><th>Code</th><th>Licence</th><th>UPI ID</th></tr>${tShops().map(s => `<tr><td class="c"><input type="radio" name="mainshop" value="${s.id}" ${s.isMain ? 'checked' : ''} style="width:auto"></td><td><input data-sh="${s.id}|name" value="${esc(s.name)}"></td><td class="mono small">${s.code}</td><td><input data-sh="${s.id}|license" value="${esc(s.license)}" class="mono"></td><td><input data-sh="${s.id}|upi" value="${esc(s.upi)}" class="mono" placeholder="name@bank"></td></tr>`).join('')}</table></div>
    <div class="row" style="margin-top:12px"><button class="btn" id="addshop">${ic('plus')} Add shop</button><span class="sp"></span><span class="small mute">Changes save when you leave a field · ★ = main store / godown (default source for transfers)</span></div></div>
   <div class="card"><h3>${ic('scan', 16)} Barcode scanner test</h3><p class="mute small" style="margin-top:0">Click the box and scan any bottle. It shows what your USB / Bluetooth scanner sends and whether it is set up correctly.</p><input id="sctest" class="mono" placeholder="Click here, then scan" autocomplete="off"><div id="scout"></div></div>
@@ -564,6 +568,7 @@ VIEWS.settings = function () {
     const ok = await run(async () => { await API.saveTenant(patch); return true; }, $('#bsave')); if (ok) { toast('Branding saved', 'ok'); render(); }
   };
   $('#bc').oninput = e => setBrand(e.target.value);
+  if ($('#rsave')) $('#rsave').onclick = () => run(async () => { await API.saveTenant({ pol: { ...pol(), rushFrom: $('#rfrom').value || '18:00', rushTo: $('#rto').value || '20:30', rushSecs: +$('#rsecs').value || 5, rushMode: $('#rmode').value } }); return true; }, $('#rsave')).then(r => { if (r) toast('Rush timing saved', 'ok'); });
   $$('[data-pol]').forEach(i => i.onchange = () => run(() => API.saveTenant({ pol: { ...pol(), [i.dataset.pol]: i.checked } })).then(() => toast('Policy updated')));
   $$('[data-sh]').forEach(i => i.onchange = () => { const [id, k] = i.dataset.sh.split('|'); run(() => API.saveShop(id, { [k]: i.value })); });
   $('#addshop').onclick = async () => { await run(() => API.addShop(), $('#addshop')); render(); };
